@@ -78,6 +78,38 @@ func (s *Syncer) StartSync(days int) error {
 	if days <= 0 {
 		days = 7
 	}
+	return s.startJob(func(ctx context.Context) error {
+		return s.runSync(ctx, days)
+	})
+}
+
+// StartAvgHRSync backfills 24h average HR for dates missing avg_hr over the last `days` days.
+func (s *Syncer) StartAvgHRSync(days int) error {
+	if days <= 0 {
+		days = 90
+	}
+	return s.startJob(func(ctx context.Context) error {
+		client, _, err := s.BuildClient(ctx)
+		if err != nil {
+			return err
+		}
+		end := garmin.Today()
+		start := end.AddDays(-(days - 1))
+		dates, err := s.store.ListDatesMissingAvgHR(ctx, start.String(), end.String())
+		if err != nil {
+			return err
+		}
+		if len(dates) == 0 {
+			return nil
+		}
+		s.mu.Lock()
+		s.progress.ChunksTotal = len(dates)
+		s.mu.Unlock()
+		return s.syncAvgHRDates(ctx, client, dates)
+	})
+}
+
+func (s *Syncer) startJob(fn func(context.Context) error) error {
 	s.mu.Lock()
 	if s.progress.Running {
 		s.mu.Unlock()
@@ -93,7 +125,7 @@ func (s *Syncer) StartSync(days int) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
-		err := s.runSync(ctx, days)
+		err := fn(ctx)
 		s.mu.Lock()
 		s.progress.Running = false
 		s.progress.FinishedAt = time.Now()
@@ -194,7 +226,71 @@ func (s *Syncer) runSync(ctx context.Context, days int) error {
 		return err
 	}
 	s.addProgress(1, nAct)
+
+	// Automatically fetch 24h DailyHeartRate for missing days in the last 30 days.
+	avgDays := min(days, 30)
+	avgStart := end.AddDays(-(avgDays - 1))
+	if missing, err := s.store.ListDatesMissingAvgHR(ctx, avgStart.String(), end.String()); err == nil && len(missing) > 0 {
+		s.mu.Lock()
+		s.progress.ChunksTotal += len(missing)
+		s.mu.Unlock()
+		if err := s.syncAvgHRDates(ctx, client, missing); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (s *Syncer) syncAvgHRDates(ctx context.Context, client *garmin.Client, dates []string) error {
+	for _, dStr := range dates {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		d, err := garmin.ParseDate(dStr)
+		if err != nil {
+			s.addProgress(1, 0)
+			continue
+		}
+		s.setPhase(fmt.Sprintf("Fetching 24h average HR (%s)", dStr))
+		dhr, err := client.Wellness.DailyHeartRate(ctx, d)
+		if err != nil {
+			// Skip individual missing/404 days without failing the whole sync; fail on rate-limit/auth.
+			if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+				return err
+			}
+			s.addProgress(1, 0)
+			continue
+		}
+		avg := computeAvgHR(dhr.HeartRateValues)
+		if avg > 0 {
+			if err := s.store.UpdateDailyAvgHR(ctx, dStr, avg); err != nil {
+				return err
+			}
+			s.addProgress(1, 1)
+		} else {
+			s.addProgress(1, 0)
+		}
+	}
+	return nil
+}
+
+func computeAvgHR(vals [][]any) float64 {
+	var sum float64
+	var count int
+	for _, pair := range vals {
+		if len(pair) < 2 || pair[1] == nil {
+			continue
+		}
+		bpm, ok := pair[1].(float64)
+		if ok && bpm > 25 && bpm < 250 {
+			sum += bpm
+			count++
+		}
+	}
+	if count == 0 {
+		return 0
+	}
+	return sum / float64(count)
 }
 
 func (s *Syncer) syncSummariesChunk(ctx context.Context, client *garmin.Client, ch garmin.DateRange) (int, error) {

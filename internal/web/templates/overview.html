@@ -88,5 +88,23 @@
   </div>
 </div>
 
+<div class="card">
+  <div class="card-head">
+    <div>
+      <h2 class="card-title">Daily Average Heart Rate &amp; HR Envelope</h2>
+      <span class="card-meta">24h Avg HR + 7d mean &middot; Daily Min–Max band &middot; Resting HR &middot; Activity Avg HR</span>
+    </div>
+    {{if and (not .DemoMode) (gt .MissingAvgHRCount 0)}}
+    <div id="sync-status" style="display:flex;align-items:center;gap:8px">
+      <form hx-post="/sync/avg-hr" hx-target="#sync-status" hx-swap="innerHTML" style="margin:0">
+        <input type="hidden" name="days" value="{{.RangeDays}}">
+        <button type="submit" class="btn btn-sm">Sync 24h Avg HR ({{.MissingAvgHRCount}}d missing)</button>
+      </form>
+    </div>
+    {{end}}
+  </div>
+  <div class="chart-box" data-chart-url="/api/charts/heart-rate?range={{.Range}}"></div>
+</div>
+
 {{end}}
 {{end}}

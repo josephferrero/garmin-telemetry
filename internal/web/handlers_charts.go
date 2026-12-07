@@ -116,6 +116,80 @@ func (s *Server) handleChartAutonomic(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, opt)
 }
 
+func (s *Server) handleChartHeartRate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	_, _, fromDate := parseRangeStart(r.URL.Query().Get("range"))
+
+	sums, _ := s.store.ListDailySummaries(ctx, "", "")
+	hrvs, _ := s.store.ListDailyHRV(ctx, "", "")
+	acts, _ := s.store.ListActivities(ctx, fromDate, "", "")
+
+	load := analytics.BuildLoadSummary(sums, acts, "all")
+	auto := analytics.BuildAutonomicSeries(sums, hrvs, load.ByDate)
+	days := filterAutonomicDays(auto.Days, fromDate)
+
+	// Duration-weighted average workout HR per calendar day.
+	type hrAcc struct{ sum, dur float64 }
+	actByDate := make(map[string]hrAcc)
+	for _, a := range acts {
+		if a.AvgHR > 0 && a.DurationSec > 0 {
+			cur := actByDate[a.CalendarDate]
+			cur.sum += a.AvgHR * a.DurationSec
+			cur.dur += a.DurationSec
+			actByDate[a.CalendarDate] = cur
+		}
+	}
+
+	dates := make([]string, len(days))
+	minHR := make([]any, len(days))
+	hrBand := make([]any, len(days))
+	avgHR := make([]any, len(days))
+	avgHR7d := make([]any, len(days))
+	rhr := make([]any, len(days))
+	actHR := make([]any, len(days))
+
+	for i, d := range days {
+		dates[i] = d.Date
+		if d.MinHR > 0 && d.MaxHR > d.MinHR {
+			minHR[i] = d.MinHR
+			hrBand[i] = d.MaxHR - d.MinHR
+		}
+		if d.HasAvgHR {
+			avgHR[i] = round1(d.AvgHR)
+		}
+		if d.AvgHR7d > 0 {
+			avgHR7d[i] = round1(d.AvgHR7d)
+		}
+		if d.HasRHR {
+			rhr[i] = d.RHR
+		}
+		if acc, ok := actByDate[d.Date]; ok && acc.dur > 0 {
+			actHR[i] = round1(acc.sum / acc.dur)
+		}
+	}
+
+	opt := map[string]any{
+		"tooltip": map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
+		"legend":  map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"dataZoom": []map[string]any{
+			{"type": "inside"},
+			{"type": "slider", "height": 18, "bottom": 6},
+		},
+		"grid":  map[string]any{"left": 48, "right": 20, "top": 34, "bottom": 48},
+		"xAxis": map[string]any{"type": "category", "data": dates},
+		"yAxis": map[string]any{"type": "value", "name": "bpm", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+		"series": []map[string]any{
+			{"name": "Min HR", "type": "line", "data": minHR, "stack": "hrBand", "lineStyle": map[string]any{"opacity": 0}, "symbol": "none", "silent": true, "tooltip": map[string]any{"show": false}},
+			{"name": "Daily Min–Max", "type": "line", "data": hrBand, "stack": "hrBand", "lineStyle": map[string]any{"opacity": 0}, "areaStyle": map[string]any{"color": "rgba(56,189,248,0.10)"}, "symbol": "none", "silent": true},
+			{"name": "24h Avg HR", "type": "scatter", "data": avgHR, "symbolSize": 6, "itemStyle": map[string]any{"color": "rgba(56,189,248,0.75)"}},
+			{"name": "24h Avg 7d", "type": "line", "data": avgHR7d, "smooth": true, "symbol": "none", "lineStyle": map[string]any{"width": 2.4, "color": "#38bdf8"}},
+			{"name": "Resting HR", "type": "line", "data": rhr, "smooth": true, "symbol": "none", "lineStyle": map[string]any{"width": 1.8, "type": "dashed", "color": "#34d399"}},
+			{"name": "Activity Avg HR", "type": "scatter", "data": actHR, "symbolSize": 7, "itemStyle": map[string]any{"color": "#fbbf24"}},
+		},
+	}
+	writeJSON(w, http.StatusOK, opt)
+}
+
 func (s *Server) handleChartQuadrant(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sums, _ := s.store.ListDailySummaries(ctx, "", "")

@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS daily_summaries (
     resting_hr              INTEGER NOT NULL DEFAULT 0,
     min_hr                  INTEGER NOT NULL DEFAULT 0,
     max_hr                  INTEGER NOT NULL DEFAULT 0,
+    avg_hr                  REAL NOT NULL DEFAULT 0,
     avg_stress              INTEGER NOT NULL DEFAULT 0,
     max_stress              INTEGER NOT NULL DEFAULT 0,
     body_battery_high       INTEGER NOT NULL DEFAULT 0,

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -41,6 +42,13 @@ func Open(path string) (*Store, error) {
 	if _, err := conn.Exec(initSQL); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("run init migration: %w", err)
+	}
+	// Idempotent schema upgrade for existing databases created before avg_hr was added.
+	if _, err := conn.Exec(`ALTER TABLE daily_summaries ADD COLUMN avg_hr REAL NOT NULL DEFAULT 0`); err != nil {
+		if !strings.Contains(strings.ToLower(err.Error()), "duplicate column name") {
+			conn.Close()
+			return nil, fmt.Errorf("migrate avg_hr column: %w", err)
+		}
 	}
 	return &Store{db: conn}, nil
 }

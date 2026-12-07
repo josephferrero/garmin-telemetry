@@ -26,6 +26,7 @@ type DailySummary struct {
 	RestingHR            int
 	MinHR                int
 	MaxHR                int
+	AvgHR                float64
 	AvgStress            int
 	MaxStress            int
 	BodyBatteryHigh      int
@@ -293,14 +294,15 @@ func (s *Store) UpsertDailySummaries(ctx context.Context, rows []DailySummary) e
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO daily_summaries (
-			calendar_date, resting_hr, min_hr, max_hr, avg_stress, max_stress,
+			calendar_date, resting_hr, min_hr, max_hr, avg_hr, avg_stress, max_stress,
 			body_battery_high, body_battery_low, body_battery_charged, body_battery_drained,
 			steps, moderate_intensity_min, vigorous_intensity_min, raw_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(calendar_date) DO UPDATE SET
 			resting_hr = excluded.resting_hr,
 			min_hr = excluded.min_hr,
 			max_hr = excluded.max_hr,
+			avg_hr = CASE WHEN excluded.avg_hr > 0 THEN excluded.avg_hr ELSE daily_summaries.avg_hr END,
 			avg_stress = excluded.avg_stress,
 			max_stress = excluded.max_stress,
 			body_battery_high = excluded.body_battery_high,
@@ -318,7 +320,7 @@ func (s *Store) UpsertDailySummaries(ctx context.Context, rows []DailySummary) e
 
 	for _, r := range rows {
 		if _, err := stmt.ExecContext(ctx,
-			r.CalendarDate, r.RestingHR, r.MinHR, r.MaxHR, r.AvgStress, r.MaxStress,
+			r.CalendarDate, r.RestingHR, r.MinHR, r.MaxHR, r.AvgHR, r.AvgStress, r.MaxStress,
 			r.BodyBatteryHigh, r.BodyBatteryLow, r.BodyBatteryCharged, r.BodyBatteryDrained,
 			r.Steps, r.ModerateIntensityMin, r.VigorousIntensityMin, r.RawJSON,
 		); err != nil {
@@ -326,6 +328,34 @@ func (s *Store) UpsertDailySummaries(ctx context.Context, rows []DailySummary) e
 		}
 	}
 	return tx.Commit()
+}
+
+// UpdateDailyAvgHR updates the 24h average heart rate for a calendar date.
+func (s *Store) UpdateDailyAvgHR(ctx context.Context, calendarDate string, avgHR float64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE daily_summaries SET avg_hr = ? WHERE calendar_date = ?`, avgHR, calendarDate)
+	return err
+}
+
+// ListDatesMissingAvgHR returns calendar_dates in [from, to] ordered newest first where avg_hr <= 0.
+func (s *Store) ListDatesMissingAvgHR(ctx context.Context, from, to string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT calendar_date FROM daily_summaries
+		WHERE avg_hr <= 0 AND (resting_hr > 0 OR min_hr > 0 OR max_hr > 0)
+		  AND (? = '' OR calendar_date >= ?) AND (? = '' OR calendar_date <= ?)
+		ORDER BY calendar_date DESC`, from, from, to, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 // UpsertDailyHRV batch-upserts HRV rows inside a transaction.
@@ -543,7 +573,7 @@ func (s *Store) UpsertDailyWeight(ctx context.Context, rows []DailyWeight) error
 // ListDailySummaries returns daily summaries ordered ascending by calendar_date within [from, to].
 func (s *Store) ListDailySummaries(ctx context.Context, from, to string) ([]DailySummary, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT calendar_date, resting_hr, min_hr, max_hr, avg_stress, max_stress,
+		SELECT calendar_date, resting_hr, min_hr, max_hr, avg_hr, avg_stress, max_stress,
 		       body_battery_high, body_battery_low, body_battery_charged, body_battery_drained,
 		       steps, moderate_intensity_min, vigorous_intensity_min, raw_json
 		FROM daily_summaries
@@ -558,7 +588,7 @@ func (s *Store) ListDailySummaries(ctx context.Context, from, to string) ([]Dail
 	for rows.Next() {
 		var r DailySummary
 		if err := rows.Scan(
-			&r.CalendarDate, &r.RestingHR, &r.MinHR, &r.MaxHR, &r.AvgStress, &r.MaxStress,
+			&r.CalendarDate, &r.RestingHR, &r.MinHR, &r.MaxHR, &r.AvgHR, &r.AvgStress, &r.MaxStress,
 			&r.BodyBatteryHigh, &r.BodyBatteryLow, &r.BodyBatteryCharged, &r.BodyBatteryDrained,
 			&r.Steps, &r.ModerateIntensityMin, &r.VigorousIntensityMin, &r.RawJSON,
 		); err != nil {

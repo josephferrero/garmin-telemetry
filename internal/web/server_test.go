@@ -133,6 +133,7 @@ func TestAuthGuardCookiesCSRFAndDemoFlow(t *testing.T) {
 	// 7. Verify all chart JSON endpoints & GPS track return valid JSON.
 	charts := []string{
 		"/api/charts/autonomic?range=90",
+		"/api/charts/heart-rate?range=90",
 		"/api/charts/quadrant",
 		"/api/charts/sleep-ribbon?range=90",
 		"/api/charts/sleep-stages?range=90",

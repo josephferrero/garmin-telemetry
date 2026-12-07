@@ -85,6 +85,7 @@ func NewServer(cfg config.Config, log *slog.Logger, store *db.Store, vault *cryp
 
 	// Protected actions & HTMX sync fragments.
 	mux.Handle("POST /sync", s.requireAuth(s.handleSyncStart))
+	mux.Handle("POST /sync/avg-hr", s.requireAuth(s.handleSyncAvgHR))
 	mux.Handle("GET /sync/status", s.requireAuth(s.handleSyncStatus))
 	mux.Handle("POST /activities/{id}/fetch-fit", s.requireAuth(s.handleFetchFIT))
 	mux.Handle("POST /settings/biometrics", s.requireAuth(s.handleSaveBiometrics))
@@ -93,6 +94,7 @@ func NewServer(cfg config.Config, log *slog.Logger, store *db.Store, vault *cryp
 
 	// Protected chart JSON & GPS track endpoints.
 	mux.Handle("GET /api/charts/autonomic", s.requireAuth(s.handleChartAutonomic))
+	mux.Handle("GET /api/charts/heart-rate", s.requireAuth(s.handleChartHeartRate))
 	mux.Handle("GET /api/charts/quadrant", s.requireAuth(s.handleChartQuadrant))
 	mux.Handle("GET /api/charts/sleep-ribbon", s.requireAuth(s.handleChartSleepRibbon))
 	mux.Handle("GET /api/charts/sleep-stages", s.requireAuth(s.handleChartSleepStages))

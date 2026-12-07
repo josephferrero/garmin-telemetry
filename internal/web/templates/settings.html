@@ -29,6 +29,15 @@
         </select>
         <button type="submit" class="btn">Run Backfill</button>
       </form>
+      <form hx-post="/sync/avg-hr" hx-target="#sync-status" hx-swap="innerHTML" style="display:flex;gap:6px">
+        <select name="days">
+          <option value="30">24h Avg HR (30d)</option>
+          <option value="90" selected>24h Avg HR (90d)</option>
+          <option value="180">24h Avg HR (180d)</option>
+          <option value="365">24h Avg HR (1Y)</option>
+        </select>
+        <button type="submit" class="btn">Backfill Avg HR</button>
+      </form>
     </div>
     {{else}}
     <p style="color:var(--muted);margin-top:0">Running with synthetic 180-day demo data. Reset database below to connect your real Garmin Personal API Key.</p>

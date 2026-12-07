@@ -64,12 +64,13 @@ func parseRangeStart(raw string) (key, label, fromDate string) {
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	rangeKey, rangeLabel, _ := parseRangeStart(r.URL.Query().Get("range"))
+	rangeKey, rangeLabel, fromDate := parseRangeStart(r.URL.Query().Get("range"))
 
 	sums, _ := s.store.ListDailySummaries(ctx, "", "")
 	hrvs, _ := s.store.ListDailyHRV(ctx, "", "")
 	sleeps, _ := s.store.ListDailySleep(ctx, "", "")
 	acts, _ := s.store.ListActivities(ctx, "", "", "")
+	missingAvgHR, _ := s.store.ListDatesMissingAvgHR(ctx, fromDate, "")
 
 	load := analytics.BuildLoadSummary(sums, acts, "all")
 	auto := analytics.BuildAutonomicSeries(sums, hrvs, load.ByDate)
@@ -77,40 +78,49 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 
 	type overviewData struct {
 		baseLayout
-		Range           string
-		RangeLabel      string
-		RangeOptions    []keyLabel
-		HasData         bool
-		LatestHRV       string
-		HRVBase         string
-		HRV7d           string
-		HRVBadgeClass   string
-		HRVBadgeText    string
-		LatestRHR       string
-		RHRBase         string
-		RHR7d           string
-		RHRBadgeClass   string
-		RHRBadgeText    string
-		BedSDMin        string
-		MedianSleepH    string
-		SocialJetlag    string
-		SleepBadgeClass string
-		SleepBadgeText  string
-		Load7d          string
-		ActiveDays7d    int
-		Strength7d      int
-		LoadBadgeClass  string
-		LoadBadgeText   string
-		Flags           []analytics.SignalFlag
+		Range             string
+		RangeLabel        string
+		RangeOptions      []keyLabel
+		HasData           bool
+		MissingAvgHRCount int
+		RangeDays         int
+		LatestHRV         string
+		HRVBase           string
+		HRV7d             string
+		HRVBadgeClass     string
+		HRVBadgeText      string
+		LatestRHR         string
+		RHRBase           string
+		RHR7d             string
+		RHRBadgeClass     string
+		RHRBadgeText      string
+		BedSDMin          string
+		MedianSleepH      string
+		SocialJetlag      string
+		SleepBadgeClass   string
+		SleepBadgeText    string
+		Load7d            string
+		ActiveDays7d      int
+		Strength7d        int
+		LoadBadgeClass    string
+		LoadBadgeText     string
+		Flags             []analytics.SignalFlag
+	}
+
+	rangeDays, _ := strconv.Atoi(rangeKey)
+	if rangeDays <= 0 {
+		rangeDays = 365
 	}
 
 	data := overviewData{
-		baseLayout:   s.baseData(r, "Overview", "overview"),
-		Range:        rangeKey,
-		RangeLabel:   rangeLabel,
-		RangeOptions: rangeOptions,
-		HasData:      len(auto.Days) > 0,
-		Flags:        auto.Flags,
+		baseLayout:        s.baseData(r, "Overview", "overview"),
+		Range:             rangeKey,
+		RangeLabel:        rangeLabel,
+		RangeOptions:      rangeOptions,
+		HasData:           len(auto.Days) > 0,
+		MissingAvgHRCount: len(missingAvgHR),
+		RangeDays:         rangeDays,
+		Flags:             auto.Flags,
 	}
 
 	if data.HasData {

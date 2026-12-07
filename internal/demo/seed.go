@@ -264,6 +264,7 @@ func Seed(ctx context.Context, store *db.Store, vault *crypto.Vault) error {
 				}
 				return 118
 			}())),
+			AvgHR:                math.Round((rhr+13+0.08*dayLoad+rng.NormFloat64()*2.0)*10) / 10,
 			AvgStress:            stress,
 			MaxStress:            min(99, stress+35),
 			BodyBatteryHigh:      min(100, 30+bbCharged),

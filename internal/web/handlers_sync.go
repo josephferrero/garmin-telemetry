@@ -22,15 +22,23 @@ func toSyncStatusView(p sync.Progress) syncStatusView {
 }
 
 func (s *Server) handleSyncStart(w http.ResponseWriter, r *http.Request) {
+	s.startSyncJob(w, r, 7, s.syncer.StartSync)
+}
+
+func (s *Server) handleSyncAvgHR(w http.ResponseWriter, r *http.Request) {
+	s.startSyncJob(w, r, 90, s.syncer.StartAvgHRSync)
+}
+
+func (s *Server) startSyncJob(w http.ResponseWriter, r *http.Request, defaultDays int, startFn func(int) error) {
 	_ = r.ParseForm()
 	days, _ := strconv.Atoi(r.FormValue("days"))
 	if days <= 0 {
-		days = 7
+		days = defaultDays
 	}
 	if days > 730 {
 		days = 730
 	}
-	if err := s.syncer.StartSync(days); err != nil {
+	if err := startFn(days); err != nil {
 		p := s.syncer.Progress()
 		if !p.Running {
 			p.LastError = err.Error()

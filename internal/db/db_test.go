@@ -63,4 +63,29 @@ func TestMigrationsAndIdempotentUpserts(t *testing.T) {
 	if err != nil || !act.FITFetched || act.TRIMPLoad != 95 || !act.HasGPS || act.ActivityName != "Hike Updated" {
 		t.Fatalf("unexpected activity after re-sync: %+v err=%v", act, err)
 	}
+
+	// Daily summaries should preserve avg_hr when re-upserted with avg_hr=0.
+	if err := store.UpsertDailySummaries(ctx, []db.DailySummary{
+		{CalendarDate: "2026-12-01", RestingHR: 52, MinHR: 48, MaxHR: 145, RawJSON: `{}`},
+		{CalendarDate: "2026-12-02", RestingHR: 53, MinHR: 49, MaxHR: 138, RawJSON: `{}`},
+	}); err != nil {
+		t.Fatalf("UpsertDailySummaries: %v", err)
+	}
+	if err := store.UpdateDailyAvgHR(ctx, "2026-12-01", 67.4); err != nil {
+		t.Fatalf("UpdateDailyAvgHR: %v", err)
+	}
+	// Re-upsert with AvgHR=0 -> should preserve 67.4.
+	if err := store.UpsertDailySummaries(ctx, []db.DailySummary{
+		{CalendarDate: "2026-12-01", RestingHR: 51, MinHR: 47, MaxHR: 146, RawJSON: `{}`},
+	}); err != nil {
+		t.Fatalf("UpsertDailySummaries re-sync: %v", err)
+	}
+	sums, err := store.ListDailySummaries(ctx, "", "")
+	if err != nil || len(sums) != 2 || sums[0].AvgHR != 67.4 || sums[0].RestingHR != 51 {
+		t.Fatalf("unexpected summaries after avg_hr preserve: %+v err=%v", sums, err)
+	}
+	missing, err := store.ListDatesMissingAvgHR(ctx, "", "")
+	if err != nil || len(missing) != 1 || missing[0] != "2026-12-02" {
+		t.Fatalf("unexpected missing avg_hr dates: %v err=%v", missing, err)
+	}
 }

@@ -44,6 +44,12 @@ type AutonomicDay struct {
 	RHRDelta    float64
 	HasRHRBase  bool
 
+	MinHR    int
+	MaxHR    int
+	AvgHR    float64
+	HasAvgHR bool
+	AvgHR7d  float64
+
 	AvgStress int
 	BBCharged int
 	BBDrained int
@@ -105,6 +111,12 @@ func BuildAutonomicSeries(summaries []db.DailySummary, hrvRows []db.DailyHRV, lo
 				day.RHR = float64(s.RestingHR)
 				day.HasRHR = true
 			}
+			day.MinHR = s.MinHR
+			day.MaxHR = s.MaxHR
+			if s.AvgHR > 0 {
+				day.AvgHR = s.AvgHR
+				day.HasAvgHR = true
+			}
 			day.AvgStress = s.AvgStress
 			day.BBCharged = s.BodyBatteryCharged
 			day.BBDrained = s.BodyBatteryDrained
@@ -154,7 +166,7 @@ func BuildAutonomicSeries(summaries []db.DailySummary, hrvRows []db.DailyHRV, lo
 			}
 		}
 
-		var hrv7, rhr7 []float64
+		var hrv7, rhr7, avgHR7 []float64
 		for j := max(0, i-6); j <= i; j++ {
 			if days[j].HasHRV {
 				hrv7 = append(hrv7, days[j].HRV)
@@ -162,12 +174,18 @@ func BuildAutonomicSeries(summaries []db.DailySummary, hrvRows []db.DailyHRV, lo
 			if days[j].HasRHR {
 				rhr7 = append(rhr7, days[j].RHR)
 			}
+			if days[j].HasAvgHR {
+				avgHR7 = append(avgHR7, days[j].AvgHR)
+			}
 		}
 		if len(hrv7) > 0 {
 			days[i].HRV7d, _ = meanSD(hrv7)
 		}
 		if len(rhr7) > 0 {
 			days[i].RHR7d, _ = meanSD(rhr7)
+		}
+		if len(avgHR7) > 0 {
+			days[i].AvgHR7d, _ = meanSD(avgHR7)
 		}
 
 		if days[i].HasHRVBase && days[i].HasRHRBase && days[i].HasHRV && days[i].HasRHR {

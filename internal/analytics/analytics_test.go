@@ -36,12 +36,12 @@ func TestAutonomicBaselineAndZScore(t *testing.T) {
 			rhr = 54
 		}
 		hrvs = append(hrvs, db.DailyHRV{CalendarDate: d, LastNightAvg: hrv})
-		sums = append(sums, db.DailySummary{CalendarDate: d, RestingHR: rhr})
+		sums = append(sums, db.DailySummary{CalendarDate: d, RestingHR: rhr, AvgHR: float64(rhr) + 14.0})
 	}
 	// Day 21: sharp drop in HRV (42) and spike in RHR (58).
 	d21 := start.AddDate(0, 0, 20).Format("2006-01-02")
 	hrvs = append(hrvs, db.DailyHRV{CalendarDate: d21, LastNightAvg: 42})
-	sums = append(sums, db.DailySummary{CalendarDate: d21, RestingHR: 58})
+	sums = append(sums, db.DailySummary{CalendarDate: d21, RestingHR: 58, AvgHR: 78})
 
 	auto := analytics.BuildAutonomicSeries(sums, hrvs, map[string]analytics.DailyLoad{})
 	if len(auto.Days) != 21 {
@@ -51,6 +51,9 @@ func TestAutonomicBaselineAndZScore(t *testing.T) {
 		t.Fatal("day 0 should not have baseline yet")
 	}
 	last := auto.Latest
+	if !last.HasAvgHR || last.AvgHR != 78 || last.AvgHR7d <= 65 {
+		t.Fatalf("expected valid AvgHR and AvgHR7d, got AvgHR=%f AvgHR7d=%f", last.AvgHR, last.AvgHR7d)
+	}
 	if !last.HasHRVBase || !last.HasRHRBase {
 		t.Fatal("day 21 should have 20-day baseline")
 	}
