@@ -40,6 +40,7 @@ func main() {
 	}
 
 	syncer := sync.NewSyncer(store, vault)
+	syncer.SetLogger(log)
 	webSrv, err := web.NewServer(cfg, log, store, vault, syncer)
 	if err != nil {
 		log.Error("init web server", "err", err)

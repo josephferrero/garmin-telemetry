@@ -49,14 +49,14 @@
 {{if .HasRaw}}
 <div class="card">
   <div class="card-head">
-    <h2 class="card-title">Raw Overnight Telemetry (2-min HR &middot; 5-min HRV &middot; Movement &amp; Stress)</h2>
+    <h2 class="card-title">Raw Overnight Telemetry (2-min HR with Nadir &middot; 5-min HRV)</h2>
     <span class="card-meta">Local wall-clock time</span>
   </div>
   <div class="chart-tall" data-chart-url="/api/charts/night/{{.Date}}"></div>
 </div>
 {{else}}
 <div class="card">
-  <p style="margin:0;color:var(--muted)">Raw intraday HR, 5-min HRV, and movement streams have not been fetched for {{.Date}} yet. Click <strong>Fetch Raw Night Data</strong> above (or run <strong>Pull All Raw Intraday &amp; FIT</strong> in Settings).</p>
+  <p style="margin:0;color:var(--muted)">Raw intraday 2-min HR and 5-min HRV have not been fetched for {{.Date}} yet. Click <strong>Fetch Raw Night Data</strong> above (or run <strong>Sync Everything</strong> in Settings).</p>
 </div>
 {{end}}
 {{end}}

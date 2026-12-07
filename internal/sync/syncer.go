@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"sort"
 	stdsync "sync"
 	"time"
@@ -33,6 +34,7 @@ type Progress struct {
 type Syncer struct {
 	store *db.Store
 	vault *crypto.Vault
+	log   *slog.Logger
 
 	mu       stdsync.Mutex
 	progress Progress
@@ -41,6 +43,18 @@ type Syncer struct {
 // NewSyncer creates a Syncer.
 func NewSyncer(store *db.Store, vault *crypto.Vault) *Syncer {
 	return &Syncer{store: store, vault: vault}
+}
+
+// SetLogger configures a structured logger for background sync warnings.
+func (s *Syncer) SetLogger(log *slog.Logger) {
+	s.log = log
+}
+
+func (s *Syncer) logger() *slog.Logger {
+	if s.log != nil {
+		return s.log
+	}
+	return slog.Default()
 }
 
 // Progress returns a snapshot of the current sync status.
@@ -75,13 +89,24 @@ func (s *Syncer) BuildClient(ctx context.Context) (*garmin.Client, db.AuthState,
 	return client, st, err
 }
 
-// StartSync launches a single-flight background sync covering the last `days` calendar days.
+// StartSync launches a fast background sync covering the last `days` calendar days.
 func (s *Syncer) StartSync(days int) error {
 	if days <= 0 {
 		days = 7
 	}
 	return s.startJob(func(ctx context.Context) error {
-		return s.runSync(ctx, days)
+		return s.runSync(ctx, days, false)
+	})
+}
+
+// StartSyncEverything runs a comprehensive, resumable sync across all Personal API metrics,
+// raw intraday HR/HRV, SpO2, VO2 max, Body Battery, Hydration, Fitness Age, and activity FIT files.
+func (s *Syncer) StartSyncEverything(days int) error {
+	if days <= 0 {
+		days = 365
+	}
+	return s.startJob(func(ctx context.Context) error {
+		return s.runSync(ctx, days, true)
 	})
 }
 
@@ -181,19 +206,8 @@ func (s *Syncer) StartFullRawSync(days int) error {
 			}
 		}
 
-		for _, id := range missFIT {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			s.setPhase(fmt.Sprintf("Downloading activity .FIT #%d", id))
-			if err := s.fetchAndStoreFITWithClient(ctx, client, id); err != nil {
-				if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
-					return err
-				}
-				s.addProgress(1, 0)
-				continue
-			}
-			s.addProgress(1, 1)
+		if len(missFIT) > 0 {
+			return s.syncMissingFITs(ctx, client, missFIT)
 		}
 		return nil
 	})
@@ -243,7 +257,7 @@ func (s *Syncer) addProgress(chunks, records int) {
 	s.mu.Unlock()
 }
 
-func (s *Syncer) runSync(ctx context.Context, days int) error {
+func (s *Syncer) runSync(ctx context.Context, days int, fullRaw bool) error {
 	client, _, err := s.BuildClient(ctx)
 	if err != nil {
 		return err
@@ -253,12 +267,12 @@ func (s *Syncer) runSync(ctx context.Context, days int) error {
 	start := end.AddDays(-(days - 1))
 	chunks := garmin.SplitDateRange(start, end, 28)
 
-	// 4 chunked ranges (summaries, hrv, sleep, weight) + 1 biometrics + 1 activity search.
+	// 7 chunked ranges (summaries, hrv, sleep, weight, maxmet, body_battery, hydration) + biometrics/fitAge + activities.
 	s.mu.Lock()
-	s.progress.ChunksTotal = len(chunks)*4 + 2
+	s.progress.ChunksTotal = len(chunks)*7 + 3
 	s.mu.Unlock()
 
-	s.setPhase("Fetching heart rate zones")
+	s.setPhase("Fetching heart rate zones & fitness age")
 	bio, _ := s.store.GetBiometrics(ctx)
 	if zones, err := client.Health.HeartRateZones(ctx); err == nil && len(zones) > 0 {
 		if b, mErr := json.Marshal(zones); mErr == nil {
@@ -273,6 +287,13 @@ func (s *Syncer) runSync(ctx context.Context, days int) error {
 		_ = s.store.UpsertBiometrics(ctx, bio)
 	}
 	s.addProgress(1, 0)
+
+	if n, err := s.syncFitnessAge(ctx, client, end); err == nil {
+		s.addProgress(1, n)
+	} else {
+		s.logger().Warn("fitness age sync skipped", "err", err)
+		s.addProgress(1, 0)
+	}
 
 	// Process chunks newest -> oldest so recent days appear first.
 	for i := len(chunks) - 1; i >= 0; i-- {
@@ -308,6 +329,27 @@ func (s *Syncer) runSync(ctx context.Context, days int) error {
 		} else {
 			s.addProgress(1, n)
 		}
+
+		s.setPhase(fmt.Sprintf("Syncing VO2 max / Max MET (%s to %s)", ch.Start, ch.End))
+		if n, err := s.syncMaxMETChunk(ctx, client, ch); err != nil {
+			return err
+		} else {
+			s.addProgress(1, n)
+		}
+
+		s.setPhase(fmt.Sprintf("Syncing Body Battery (%s to %s)", ch.Start, ch.End))
+		if n, err := s.syncBodyBatteryChunk(ctx, client, ch); err != nil {
+			return err
+		} else {
+			s.addProgress(1, n)
+		}
+
+		s.setPhase(fmt.Sprintf("Syncing hydration (%s to %s)", ch.Start, ch.End))
+		if n, err := s.syncHydrationChunk(ctx, client, ch); err != nil {
+			return err
+		} else {
+			s.addProgress(1, n)
+		}
 	}
 
 	s.setPhase(fmt.Sprintf("Syncing activities (%s to %s)", start, end))
@@ -317,35 +359,296 @@ func (s *Syncer) runSync(ctx context.Context, days int) error {
 	}
 	s.addProgress(1, nAct)
 
-	// Automatically fetch 24h DailyHeartRate for missing days in the last 30 days.
-	avgDays := min(days, 30)
-	avgStart := end.AddDays(-(avgDays - 1))
-	if missing, err := s.store.ListDatesMissingAvgHR(ctx, avgStart.String(), end.String()); err == nil && len(missing) > 0 {
+	// Intraday HR, 5-min HRV, and SpO2 window: full requested span when Sync Everything, otherwise last 7 days.
+	rawStart := end.AddDays(-6)
+	if fullRaw {
+		rawStart = start
+	}
+	fromStr, toStr := rawStart.String(), end.String()
+	missHR, _ := s.store.ListDatesMissingIntradayHR(ctx, fromStr, toStr)
+	missHRV, _ := s.store.ListDatesMissingIntradayHRV(ctx, fromStr, toStr)
+	missSpO2, _ := s.store.ListDatesMissingSpO2(ctx, fromStr, toStr)
+
+	needHR := toSet(missHR)
+	needHRV := toSet(missHRV)
+	dateSet := make(map[string]bool)
+	for _, d := range missHR {
+		dateSet[d] = true
+	}
+	for _, d := range missHRV {
+		dateSet[d] = true
+	}
+	rawDates := make([]string, 0, len(dateSet))
+	for d := range dateSet {
+		rawDates = append(rawDates, d)
+	}
+	sort.Slice(rawDates, func(i, j int) bool { return rawDates[i] > rawDates[j] })
+
+	var missFIT []int64
+	if fullRaw {
+		missFIT, _ = s.store.ListActivitiesMissingFIT(ctx)
+	}
+
+	extraTotal := len(missHR) + len(missHRV) + len(missSpO2) + len(missFIT)
+	if extraTotal > 0 {
 		s.mu.Lock()
-		s.progress.ChunksTotal += len(missing)
+		s.progress.ChunksTotal += extraTotal
 		s.mu.Unlock()
-		if err := s.syncAvgHRDates(ctx, client, missing); err != nil {
+	}
+
+	for _, dStr := range rawDates {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := s.fetchDayIntraday(ctx, client, dStr, needHR[dStr], needHRV[dStr], false, true); err != nil {
 			return err
 		}
 	}
 
-	// Automatically fetch full night intraday (HRV + Sleep + prior-evening HR) for the last 7 days.
-	nightStart := end.AddDays(-6).String()
-	missHRV, _ := s.store.ListDatesMissingIntradayHRV(ctx, nightStart, end.String())
-	missSlp, _ := s.store.ListDatesMissingIntradaySleep(ctx, nightStart, end.String())
-	needHRV := toSet(missHRV)
-	needSlp := toSet(missSlp)
-	if len(needHRV) > 0 || len(needSlp) > 0 {
-		s.mu.Lock()
-		s.progress.ChunksTotal += len(needHRV) + len(needSlp)
-		s.mu.Unlock()
-		for i := 0; i < 7; i++ {
-			dStr := end.AddDays(-i).String()
-			if needHRV[dStr] || needSlp[dStr] {
-				if err := s.fetchDayIntraday(ctx, client, dStr, false, needHRV[dStr], needSlp[dStr], false); err != nil {
-					return err
-				}
+	if err := s.syncSpO2Dates(ctx, client, missSpO2); err != nil {
+		return err
+	}
+
+	if fullRaw && len(missFIT) > 0 {
+		if err := s.syncMissingFITs(ctx, client, missFIT); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Syncer) syncMissingFITs(ctx context.Context, client *garmin.Client, ids []int64) error {
+	var fitErrs int
+	var lastErrMsg string
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s.setPhase(fmt.Sprintf("Downloading activity .FIT #%d", id))
+		if err := s.fetchAndStoreFITWithClient(ctx, client, id); err != nil {
+			if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+				_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{Endpoint: "activity_fit", LastSyncAt: time.Now().Unix(), LastError: err.Error()})
+				return err
 			}
+			fitErrs++
+			lastErrMsg = fmt.Sprintf("activity %d: %v", id, err)
+			s.logger().Warn("FIT download/parse failed", "activity_id", id, "err", err)
+			s.addProgress(1, 0)
+			continue
+		}
+		s.addProgress(1, 1)
+	}
+	cursorErr := ""
+	if fitErrs > 0 {
+		cursorErr = fmt.Sprintf("%d failed (last: %s)", fitErrs, lastErrMsg)
+	}
+	_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{
+		Endpoint:   "activity_fit",
+		LastSyncAt: time.Now().Unix(),
+		LastError:  cursorErr,
+	})
+	return nil
+}
+
+func (s *Syncer) syncFitnessAge(ctx context.Context, client *garmin.Client, date garmin.Date) (int, error) {
+	fa, err := client.Health.FitnessAge(ctx, date)
+	if err != nil {
+		if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+			return 0, err
+		}
+		_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{Endpoint: "daily_fitness_age", LastSyncAt: time.Now().Unix(), LastError: err.Error()})
+		return 0, err
+	}
+	if fa.FitnessAge <= 0 && fa.ChronologicalAge <= 0 {
+		return 0, nil
+	}
+	calDate := fa.CalendarDate
+	if calDate == "" {
+		calDate = date.String()
+	}
+	if err := s.store.UpsertDailyFitnessAge(ctx, db.DailyFitnessAge{
+		CalendarDate:     calDate,
+		ChronologicalAge: fa.ChronologicalAge,
+		FitnessAge:       fa.FitnessAge,
+		AchievableAge:    fa.AchievableAge,
+		RawJSON:          string(fa.Raw),
+	}); err != nil {
+		return 0, err
+	}
+	_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{
+		Endpoint:         "daily_fitness_age",
+		OldestSyncedDate: calDate,
+		NewestSyncedDate: calDate,
+		LastSyncAt:       time.Now().Unix(),
+	})
+	return 1, nil
+}
+
+func (s *Syncer) syncMaxMETChunk(ctx context.Context, client *garmin.Client, ch garmin.DateRange) (int, error) {
+	items, err := client.Health.MaxMETRange(ctx, ch.Start, ch.End)
+	if err != nil {
+		if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+			return 0, err
+		}
+		_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{Endpoint: "daily_maxmet", LastSyncAt: time.Now().Unix(), LastError: err.Error()})
+		return 0, nil
+	}
+	rows := make([]db.DailyMaxMET, 0, len(items))
+	for _, it := range items {
+		if it.CalendarDate == "" {
+			continue
+		}
+		var vo2, mmet float64
+		var fAge int
+		if it.Generic != nil {
+			vo2 = it.Generic.VO2MaxPrecise
+			if vo2 == 0 {
+				vo2 = it.Generic.VO2Max
+			}
+			mmet = it.Generic.MaxMET
+			fAge = it.Generic.FitnessAge
+		} else if it.Cycling != nil {
+			vo2 = it.Cycling.VO2MaxPrecise
+			if vo2 == 0 {
+				vo2 = it.Cycling.VO2Max
+			}
+			mmet = it.Cycling.MaxMET
+			fAge = it.Cycling.FitnessAge
+		}
+		rows = append(rows, db.DailyMaxMET{
+			CalendarDate: it.CalendarDate,
+			VO2Max:       vo2,
+			MaxMET:       mmet,
+			FitnessAge:   fAge,
+			RawJSON:      string(it.Raw),
+		})
+	}
+	if err := s.store.UpsertDailyMaxMET(ctx, rows); err != nil {
+		return 0, err
+	}
+	_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{
+		Endpoint:         "daily_maxmet",
+		OldestSyncedDate: ch.Start.String(),
+		NewestSyncedDate: ch.End.String(),
+		LastSyncAt:       time.Now().Unix(),
+	})
+	return len(rows), nil
+}
+
+func (s *Syncer) syncBodyBatteryChunk(ctx context.Context, client *garmin.Client, ch garmin.DateRange) (int, error) {
+	items, err := client.Wellness.BodyBatteryRange(ctx, ch.Start, ch.End, 24)
+	if err != nil {
+		if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+			return 0, err
+		}
+		_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{Endpoint: "daily_body_battery", LastSyncAt: time.Now().Unix(), LastError: err.Error()})
+		return 0, nil
+	}
+	rows := make([]db.DailyBodyBattery, 0, len(items))
+	for _, b := range items {
+		d := b.Date
+		if d == "" {
+			d = b.CalendarDate
+		}
+		if d == "" {
+			continue
+		}
+		rows = append(rows, db.DailyBodyBattery{
+			CalendarDate: d,
+			Charged:      b.Charged,
+			Drained:      b.Drained,
+			Highest:      b.Highest,
+			Lowest:       b.Lowest,
+			RawJSON:      string(b.Raw),
+		})
+	}
+	if err := s.store.UpsertDailyBodyBattery(ctx, rows); err != nil {
+		return 0, err
+	}
+	_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{
+		Endpoint:         "daily_body_battery",
+		OldestSyncedDate: ch.Start.String(),
+		NewestSyncedDate: ch.End.String(),
+		LastSyncAt:       time.Now().Unix(),
+	})
+	return len(rows), nil
+}
+
+func (s *Syncer) syncHydrationChunk(ctx context.Context, client *garmin.Client, ch garmin.DateRange) (int, error) {
+	items, err := client.Wellness.HydrationRange(ctx, ch.Start, ch.End)
+	if err != nil {
+		if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+			return 0, err
+		}
+		_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{Endpoint: "daily_hydration", LastSyncAt: time.Now().Unix(), LastError: err.Error()})
+		return 0, nil
+	}
+	rows := make([]db.DailyHydration, 0, len(items))
+	for _, h := range items {
+		if h.CalendarDate == "" {
+			continue
+		}
+		rows = append(rows, db.DailyHydration{
+			CalendarDate: h.CalendarDate,
+			ValueML:      h.ValueInML,
+			GoalML:       h.GoalInML,
+			RawJSON:      string(h.Raw),
+		})
+	}
+	if err := s.store.UpsertDailyHydration(ctx, rows); err != nil {
+		return 0, err
+	}
+	_ = s.store.UpsertSyncCursor(ctx, db.SyncCursor{
+		Endpoint:         "daily_hydration",
+		OldestSyncedDate: ch.Start.String(),
+		NewestSyncedDate: ch.End.String(),
+		LastSyncAt:       time.Now().Unix(),
+	})
+	return len(rows), nil
+}
+
+func (s *Syncer) syncSpO2Dates(ctx context.Context, client *garmin.Client, dates []string) error {
+	for _, dStr := range dates {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		d, err := garmin.ParseDate(dStr)
+		if err != nil {
+			s.addProgress(1, 0)
+			continue
+		}
+		olderThan3Days := time.Since(d.Time()) > 72*time.Hour
+		s.setPhase(fmt.Sprintf("Fetching SpO2 (%s)", dStr))
+		sp, err := client.Wellness.SpO2Acclimation(ctx, d)
+		if err != nil {
+			if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+				return err
+			}
+			s.addProgress(1, 0)
+			continue
+		}
+		raw := string(sp.Raw)
+		if sp.AverageSpO2 == 0 && sp.LatestSpO2 == 0 {
+			if olderThan3Days {
+				raw = "{}"
+			} else {
+				raw = ""
+			}
+		}
+		if raw != "" {
+			_ = s.store.UpsertDailySpO2(ctx, db.DailySpO2{
+				CalendarDate: dStr,
+				AvgSpO2:      sp.AverageSpO2,
+				LowestSpO2:   sp.LowestSpO2,
+				LatestSpO2:   sp.LatestSpO2,
+				AvgAltitude:  sp.AverageAltitude,
+				RawJSON:      raw,
+			})
+		}
+		if raw != "" && raw != "{}" {
+			s.addProgress(1, 1)
+		} else {
+			s.addProgress(1, 0)
 		}
 	}
 	return nil

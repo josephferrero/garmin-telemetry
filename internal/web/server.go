@@ -86,6 +86,7 @@ func NewServer(cfg config.Config, log *slog.Logger, store *db.Store, vault *cryp
 
 	// Protected actions & HTMX sync fragments.
 	mux.Handle("POST /sync", s.requireAuth(s.handleSyncStart))
+	mux.Handle("POST /sync/all", s.requireAuth(s.handleSyncAll))
 	mux.Handle("POST /sync/avg-hr", s.requireAuth(s.handleSyncAvgHR))
 	mux.Handle("POST /sync/raw", s.requireAuth(s.handleSyncRaw))
 	mux.Handle("GET /sync/status", s.requireAuth(s.handleSyncStatus))

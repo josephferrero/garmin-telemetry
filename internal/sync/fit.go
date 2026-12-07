@@ -203,15 +203,24 @@ func unwrapFITBytes(raw []byte) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("open activity zip: %w", err)
 		}
+		var target *zip.File
 		for _, f := range zr.File {
 			if bytes.HasSuffix(bytes.ToLower([]byte(f.Name)), []byte(".fit")) {
-				rc, err := f.Open()
-				if err != nil {
-					return nil, err
-				}
-				defer rc.Close()
-				return io.ReadAll(io.LimitReader(rc, 32<<20))
+				target = f
+				break
 			}
+		}
+		if target == nil && len(zr.File) == 1 {
+			target = zr.File[0]
+		}
+		if target != nil {
+			rc, err := target.Open()
+			if err != nil {
+				return nil, err
+			}
+			b, readErr := io.ReadAll(io.LimitReader(rc, 32<<20))
+			_ = rc.Close()
+			return b, readErr
 		}
 		return nil, errors.New("zip archive contains no .fit file")
 	}

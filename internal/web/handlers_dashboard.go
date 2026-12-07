@@ -103,6 +103,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	sleeps, _ := s.store.ListDailySleep(ctx, "", "")
 	acts, _ := s.store.ListActivities(ctx, "", "", "")
 	missingAvgHR, _ := s.store.ListDatesMissingAvgHR(ctx, fromDate, "")
+	vo2max, fitAge, avgSpO2 := s.store.GetLatestVitals(ctx)
 
 	load := analytics.BuildLoadSummary(sums, acts, "all")
 	auto := analytics.BuildAutonomicSeries(sums, hrvs, load.ByDate)
@@ -114,6 +115,10 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		RangeLabel        string
 		RangeOptions      []keyLabel
 		HasData           bool
+		HasVitals         bool
+		VO2MaxFmt         string
+		FitnessAgeFmt     string
+		SpO2Fmt           string
 		MissingAvgHRCount int
 		RangeDays         int
 		LatestHRV         string
@@ -144,12 +149,27 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		rangeDays = 365
 	}
 
+	vo2Str, faStr, spo2Str := "—", "—", "—"
+	if vo2max > 0 {
+		vo2Str = fmt.Sprintf("%.1f", vo2max)
+	}
+	if fitAge > 0 {
+		faStr = fmt.Sprintf("%.1f yrs", fitAge)
+	}
+	if avgSpO2 > 0 {
+		spo2Str = fmt.Sprintf("%.1f%%", avgSpO2)
+	}
+
 	data := overviewData{
 		baseLayout:        s.baseData(r, "Overview", "overview"),
 		Range:             rangeKey,
 		RangeLabel:        rangeLabel,
 		RangeOptions:      rangeOptions,
 		HasData:           len(auto.Days) > 0,
+		HasVitals:         vo2max > 0 || fitAge > 0 || avgSpO2 > 0,
+		VO2MaxFmt:         vo2Str,
+		FitnessAgeFmt:     faStr,
+		SpO2Fmt:           spo2Str,
 		MissingAvgHRCount: len(missingAvgHR),
 		RangeDays:         rangeDays,
 		Flags:             auto.Flags,
@@ -246,7 +266,7 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 	sleeps, _ := s.store.ListDailySleep(ctx, fromDate, "")
 	hrvs, _ := s.store.ListDailyHRV(ctx, fromDate, "")
 	sums, _ := s.store.ListDailySummaries(ctx, fromDate, "")
-	rawSet, _ := s.store.ListIntradaySleepDates(ctx)
+	rawSet, _ := s.store.ListIntradayHRVDates(ctx)
 	slp := analytics.BuildSleepSummary(sleeps)
 
 	hrvByDate := make(map[string]float64, len(hrvs))
@@ -686,6 +706,14 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	auth, _ := s.store.GetAuthState(ctx)
 	cov, _ := s.store.GetCoverageStats(ctx)
 	bio, _ := s.store.GetBiometrics(ctx)
+	cursors, _ := s.store.ListSyncCursors(ctx)
+
+	var cursorErrors []string
+	for _, c := range cursors {
+		if c.LastError != "" {
+			cursorErrors = append(cursorErrors, fmt.Sprintf("%s: %s", c.Endpoint, c.LastError))
+		}
+	}
 
 	expText := "None cached"
 	if auth.DemoMode {
@@ -706,6 +734,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		Coverage        db.CoverageStats
 		Biometrics      db.UserBiometrics
 		SyncProgress    syncStatusView
+		CursorErrors    []string
 	}
 
 	s.renderPage(w, "settings.html", settingsView{
@@ -715,6 +744,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		Coverage:        cov,
 		Biometrics:      bio,
 		SyncProgress:    toSyncStatusView(s.syncer.Progress()),
+		CursorErrors:    cursorErrors,
 	})
 }
 

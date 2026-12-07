@@ -88,7 +88,7 @@
   </div>
 </div>
 
-<div class="card">
+<div class="card" style="margin-bottom:14px">
   <div class="card-head">
     <div>
       <h2 class="card-title">Daily Average Heart Rate &amp; HR Envelope</h2>
@@ -105,6 +105,26 @@
   </div>
   <div class="chart-box" data-chart-url="/api/charts/heart-rate?range={{.Range}}"></div>
 </div>
+
+{{if .HasVitals}}
+<div class="grid-4">
+  <div class="card">
+    <div class="card-head"><span class="card-title">VO2 Max</span></div>
+    <div class="kpi-val">{{.VO2MaxFmt}}</div>
+    <div class="kpi-sub">mL/kg/min</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Fitness Age</span></div>
+    <div class="kpi-val">{{.FitnessAgeFmt}}</div>
+    <div class="kpi-sub">Garmin physiological estimate</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Latest SpO2</span></div>
+    <div class="kpi-val">{{.SpO2Fmt}}</div>
+    <div class="kpi-sub">Acclimation / overnight avg</div>
+  </div>
+</div>
+{{end}}
 
 {{end}}
 {{end}}

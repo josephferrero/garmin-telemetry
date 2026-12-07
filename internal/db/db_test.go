@@ -111,8 +111,35 @@ func TestMigrationsAndIdempotentUpserts(t *testing.T) {
 	if err != nil || len(missFIT) != 0 {
 		t.Fatalf("ListActivitiesMissingFIT: %v err=%v", missFIT, err)
 	}
+	if err := store.UpsertDailyMaxMET(ctx, []db.DailyMaxMET{{CalendarDate: "2026-12-01", VO2Max: 52.4, MaxMET: 14.9, FitnessAge: 28, RawJSON: `{}`}}); err != nil {
+		t.Fatalf("UpsertDailyMaxMET: %v", err)
+	}
+	if err := store.UpsertDailyFitnessAge(ctx, db.DailyFitnessAge{CalendarDate: "2026-12-01", ChronologicalAge: 34, FitnessAge: 29.5, AchievableAge: 27, RawJSON: `{}`}); err != nil {
+		t.Fatalf("UpsertDailyFitnessAge: %v", err)
+	}
+	if err := store.UpsertDailySpO2(ctx, db.DailySpO2{CalendarDate: "2026-12-01", AvgSpO2: 97.5, LowestSpO2: 93, LatestSpO2: 98, RawJSON: `{"averageSpO2":97.5}`}); err != nil {
+		t.Fatalf("UpsertDailySpO2: %v", err)
+	}
+	if err := store.UpsertDailyBodyBattery(ctx, []db.DailyBodyBattery{{CalendarDate: "2026-12-01", Charged: 65, Drained: 55, Highest: 90, Lowest: 25, RawJSON: `{}`}}); err != nil {
+		t.Fatalf("UpsertDailyBodyBattery: %v", err)
+	}
+	if err := store.UpsertDailyHydration(ctx, []db.DailyHydration{{CalendarDate: "2026-12-01", ValueML: 2400, GoalML: 2500, RawJSON: `{}`}}); err != nil {
+		t.Fatalf("UpsertDailyHydration: %v", err)
+	}
+	// Recording an empty sentinel '{}' on 2026-12-02 should exclude it from ListDatesMissingAvgHR.
+	if err := store.UpsertIntradayHR(ctx, "2026-12-02", 0, "{}"); err != nil {
+		t.Fatalf("UpsertIntradayHR sentinel: %v", err)
+	}
+	if missAfter, err := store.ListDatesMissingAvgHR(ctx, "", ""); err != nil || len(missAfter) != 0 {
+		t.Fatalf("expected 0 missing avg_hr after sentinel, got %v err=%v", missAfter, err)
+	}
+	vo2, fa, spo2 := store.GetLatestVitals(ctx)
+	if vo2 != 52.4 || fa != 29.5 || spo2 != 97.5 {
+		t.Fatalf("unexpected GetLatestVitals: vo2=%v fa=%v spo2=%v", vo2, fa, spo2)
+	}
+
 	cov, err := store.GetCoverageStats(ctx)
-	if err != nil || cov.IntradayHRDays != 1 || cov.IntradayHRVDays != 1 || cov.IntradaySleepDays != 1 {
-		t.Fatalf("CoverageStats intraday counts: %+v err=%v", cov, err)
+	if err != nil || cov.IntradayHRDays != 1 || cov.IntradayHRVDays != 1 || cov.IntradaySleepDays != 1 || cov.MaxMETDays != 1 || cov.FitnessAgeDays != 1 || cov.SpO2Days != 1 || cov.BodyBatteryDays != 1 || cov.HydrationDays != 1 {
+		t.Fatalf("CoverageStats counts: %+v err=%v", cov, err)
 	}
 }

@@ -134,8 +134,59 @@ type CoverageStats struct {
 	IntradayHRDays    int
 	IntradayHRVDays   int
 	IntradaySleepDays int
+	MaxMETDays        int
+	FitnessAgeDays    int
+	SpO2Days          int
+	BodyBatteryDays   int
+	HydrationDays     int
 	EarliestDate      string
 	LatestDate        string
+}
+
+// DailyMaxMET holds VO2 max / Max MET metrics.
+type DailyMaxMET struct {
+	CalendarDate string
+	VO2Max       float64
+	MaxMET       float64
+	FitnessAge   int
+	RawJSON      string
+}
+
+// DailyFitnessAge holds Garmin fitness age metrics.
+type DailyFitnessAge struct {
+	CalendarDate     string
+	ChronologicalAge float64
+	FitnessAge       float64
+	AchievableAge    float64
+	RawJSON          string
+}
+
+// DailySpO2 holds daily pulse oximetry metrics.
+type DailySpO2 struct {
+	CalendarDate string
+	AvgSpO2      float64
+	LowestSpO2   float64
+	LatestSpO2   float64
+	AvgAltitude  float64
+	RawJSON      string
+}
+
+// DailyBodyBattery holds daily Body Battery report totals.
+type DailyBodyBattery struct {
+	CalendarDate string
+	Charged      int
+	Drained      int
+	Highest      int
+	Lowest       int
+	RawJSON      string
+}
+
+// DailyHydration holds daily hydration intake metrics.
+type DailyHydration struct {
+	CalendarDate string
+	ValueML      float64
+	GoalML       float64
+	RawJSON      string
 }
 
 // GetAuthState returns the configured single-user auth state, or sql.ErrNoRows if uninitialized.
@@ -235,7 +286,8 @@ func (s *Store) ResetAllData(ctx context.Context) error {
 		"sessions", "auth_state", "sync_cursors", "activity_streams",
 		"activities", "daily_summaries", "daily_hrv", "daily_sleep",
 		"daily_weight", "daily_intraday_hr", "daily_intraday_hrv",
-		"daily_intraday_sleep", "user_biometrics",
+		"daily_intraday_sleep", "daily_maxmet", "daily_fitness_age",
+		"daily_spo2", "daily_body_battery", "daily_hydration", "user_biometrics",
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -340,13 +392,16 @@ func (s *Store) UpdateDailyAvgHR(ctx context.Context, calendarDate string, avgHR
 	return err
 }
 
-// ListDatesMissingAvgHR returns calendar_dates in [from, to] ordered newest first where avg_hr <= 0.
+// ListDatesMissingAvgHR returns calendar_dates in [from, to] ordered newest first where avg_hr <= 0
+// and not yet checked in daily_intraday_hr.
 func (s *Store) ListDatesMissingAvgHR(ctx context.Context, from, to string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT calendar_date FROM daily_summaries
-		WHERE avg_hr <= 0 AND (resting_hr > 0 OR min_hr > 0 OR max_hr > 0)
-		  AND (? = '' OR calendar_date >= ?) AND (? = '' OR calendar_date <= ?)
-		ORDER BY calendar_date DESC`, from, from, to, to)
+		SELECT s.calendar_date FROM daily_summaries s
+		LEFT JOIN daily_intraday_hr h ON h.calendar_date = s.calendar_date
+		WHERE h.calendar_date IS NULL
+		  AND s.avg_hr <= 0 AND (s.resting_hr > 0 OR s.min_hr > 0 OR s.max_hr > 0)
+		  AND (? = '' OR s.calendar_date >= ?) AND (? = '' OR s.calendar_date <= ?)
+		ORDER BY s.calendar_date DESC`, from, from, to, to)
 	if err != nil {
 		return nil, err
 	}
@@ -781,6 +836,11 @@ func (s *Store) GetCoverageStats(ctx context.Context) (CoverageStats, error) {
 		{"SELECT COUNT(*) FROM daily_intraday_hr WHERE raw_json != '{}'", &cs.IntradayHRDays},
 		{"SELECT COUNT(*) FROM daily_intraday_hrv WHERE raw_json != '{}'", &cs.IntradayHRVDays},
 		{"SELECT COUNT(*) FROM daily_intraday_sleep WHERE raw_json != '{}'", &cs.IntradaySleepDays},
+		{"SELECT COUNT(*) FROM daily_maxmet", &cs.MaxMETDays},
+		{"SELECT COUNT(*) FROM daily_fitness_age", &cs.FitnessAgeDays},
+		{"SELECT COUNT(*) FROM daily_spo2 WHERE raw_json != '{}'", &cs.SpO2Days},
+		{"SELECT COUNT(*) FROM daily_body_battery", &cs.BodyBatteryDays},
+		{"SELECT COUNT(*) FROM daily_hydration", &cs.HydrationDays},
 	}
 	for _, q := range queries {
 		if err := s.db.QueryRowContext(ctx, q.sql).Scan(q.dst); err != nil {
@@ -886,9 +946,12 @@ func (s *Store) listMissingIntraday(ctx context.Context, srcTable, dstTable, fro
 	return out, rows.Err()
 }
 
-// ListIntradaySleepDates returns a set of dates that have non-empty raw intraday sleep data.
-func (s *Store) ListIntradaySleepDates(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT calendar_date FROM daily_intraday_sleep WHERE raw_json != '{}'`)
+// ListIntradayHRVDates returns a set of dates that have non-empty raw 5-min HRV or 2-min HR data.
+func (s *Store) ListIntradayHRVDates(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT calendar_date FROM daily_intraday_hrv WHERE raw_json != '{}'
+		UNION
+		SELECT calendar_date FROM daily_intraday_hr WHERE raw_json != '{}'`)
 	if err != nil {
 		return nil, err
 	}
@@ -902,6 +965,138 @@ func (s *Store) ListIntradaySleepDates(ctx context.Context) (map[string]bool, er
 		out[d] = true
 	}
 	return out, rows.Err()
+}
+
+// UpsertDailyMaxMET batch-upserts VO2 max / Max MET entries.
+func (s *Store) UpsertDailyMaxMET(ctx context.Context, rows []DailyMaxMET) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO daily_maxmet (calendar_date, vo2max, max_met, fitness_age, raw_json)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(calendar_date) DO UPDATE SET
+			vo2max = excluded.vo2max,
+			max_met = excluded.max_met,
+			fitness_age = excluded.fitness_age,
+			raw_json = excluded.raw_json`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, r := range rows {
+		if _, err := stmt.ExecContext(ctx, r.CalendarDate, r.VO2Max, r.MaxMET, r.FitnessAge, r.RawJSON); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// UpsertDailyFitnessAge upserts a fitness age record.
+func (s *Store) UpsertDailyFitnessAge(ctx context.Context, r DailyFitnessAge) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO daily_fitness_age (calendar_date, chronological_age, fitness_age, achievable_age, raw_json)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(calendar_date) DO UPDATE SET
+			chronological_age = excluded.chronological_age,
+			fitness_age = excluded.fitness_age,
+			achievable_age = excluded.achievable_age,
+			raw_json = excluded.raw_json`,
+		r.CalendarDate, r.ChronologicalAge, r.FitnessAge, r.AchievableAge, r.RawJSON)
+	return err
+}
+
+// UpsertDailySpO2 upserts an SpO2 acclimation record.
+func (s *Store) UpsertDailySpO2(ctx context.Context, r DailySpO2) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO daily_spo2 (calendar_date, avg_spo2, lowest_spo2, latest_spo2, avg_altitude, raw_json)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(calendar_date) DO UPDATE SET
+			avg_spo2 = excluded.avg_spo2,
+			lowest_spo2 = excluded.lowest_spo2,
+			latest_spo2 = excluded.latest_spo2,
+			avg_altitude = excluded.avg_altitude,
+			raw_json = excluded.raw_json`,
+		r.CalendarDate, r.AvgSpO2, r.LowestSpO2, r.LatestSpO2, r.AvgAltitude, r.RawJSON)
+	return err
+}
+
+// UpsertDailyBodyBattery batch-upserts Body Battery report entries.
+func (s *Store) UpsertDailyBodyBattery(ctx context.Context, rows []DailyBodyBattery) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO daily_body_battery (calendar_date, charged, drained, highest, lowest, raw_json)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(calendar_date) DO UPDATE SET
+			charged = excluded.charged,
+			drained = excluded.drained,
+			highest = excluded.highest,
+			lowest = excluded.lowest,
+			raw_json = excluded.raw_json`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, r := range rows {
+		if _, err := stmt.ExecContext(ctx, r.CalendarDate, r.Charged, r.Drained, r.Highest, r.Lowest, r.RawJSON); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// UpsertDailyHydration batch-upserts hydration records.
+func (s *Store) UpsertDailyHydration(ctx context.Context, rows []DailyHydration) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO daily_hydration (calendar_date, value_ml, goal_ml, raw_json)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(calendar_date) DO UPDATE SET
+			value_ml = excluded.value_ml,
+			goal_ml = excluded.goal_ml,
+			raw_json = excluded.raw_json`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, r := range rows {
+		if _, err := stmt.ExecContext(ctx, r.CalendarDate, r.ValueML, r.GoalML, r.RawJSON); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ListDatesMissingSpO2 returns summary dates in [from, to] not yet in daily_spo2, newest first.
+func (s *Store) ListDatesMissingSpO2(ctx context.Context, from, to string) ([]string, error) {
+	return s.listMissingIntraday(ctx, "daily_summaries", "daily_spo2", from, to)
+}
+
+// GetLatestVitals returns the most recent non-zero VO2 max, Fitness Age, and SpO2 values.
+func (s *Store) GetLatestVitals(ctx context.Context) (vo2max float64, fitAge float64, avgSpO2 float64) {
+	_ = s.db.QueryRowContext(ctx, `SELECT vo2max FROM daily_maxmet WHERE vo2max > 0 ORDER BY calendar_date DESC LIMIT 1`).Scan(&vo2max)
+	_ = s.db.QueryRowContext(ctx, `SELECT fitness_age FROM daily_fitness_age WHERE fitness_age > 0 ORDER BY calendar_date DESC LIMIT 1`).Scan(&fitAge)
+	_ = s.db.QueryRowContext(ctx, `SELECT avg_spo2 FROM daily_spo2 WHERE avg_spo2 > 0 ORDER BY calendar_date DESC LIMIT 1`).Scan(&avgSpO2)
+	return vo2max, fitAge, avgSpO2
 }
 
 // ListActivitiesMissingFIT returns activity IDs without parsed FIT telemetry, newest first.

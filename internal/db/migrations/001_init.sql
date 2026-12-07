@@ -133,3 +133,44 @@ CREATE TABLE IF NOT EXISTS daily_intraday_sleep (
     raw_json      TEXT NOT NULL,
     fetched_at    INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS daily_maxmet (
+    calendar_date TEXT PRIMARY KEY,
+    vo2max        REAL NOT NULL DEFAULT 0,
+    max_met       REAL NOT NULL DEFAULT 0,
+    fitness_age   INTEGER NOT NULL DEFAULT 0,
+    raw_json      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_fitness_age (
+    calendar_date     TEXT PRIMARY KEY,
+    chronological_age REAL NOT NULL DEFAULT 0,
+    fitness_age       REAL NOT NULL DEFAULT 0,
+    achievable_age    REAL NOT NULL DEFAULT 0,
+    raw_json          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_spo2 (
+    calendar_date TEXT PRIMARY KEY,
+    avg_spo2      REAL NOT NULL DEFAULT 0,
+    lowest_spo2   REAL NOT NULL DEFAULT 0,
+    latest_spo2   REAL NOT NULL DEFAULT 0,
+    avg_altitude  REAL NOT NULL DEFAULT 0,
+    raw_json      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_body_battery (
+    calendar_date TEXT PRIMARY KEY,
+    charged       INTEGER NOT NULL DEFAULT 0,
+    drained       INTEGER NOT NULL DEFAULT 0,
+    highest       INTEGER NOT NULL DEFAULT 0,
+    lowest        INTEGER NOT NULL DEFAULT 0,
+    raw_json      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_hydration (
+    calendar_date TEXT PRIMARY KEY,
+    value_ml      REAL NOT NULL DEFAULT 0,
+    goal_ml       REAL NOT NULL DEFAULT 0,
+    raw_json      TEXT NOT NULL
+);

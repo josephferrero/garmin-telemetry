@@ -25,6 +25,10 @@ func (s *Server) handleSyncStart(w http.ResponseWriter, r *http.Request) {
 	s.startSyncJob(w, r, 7, s.syncer.StartSync)
 }
 
+func (s *Server) handleSyncAll(w http.ResponseWriter, r *http.Request) {
+	s.startSyncJob(w, r, 365, s.syncer.StartSyncEverything)
+}
+
 func (s *Server) handleSyncAvgHR(w http.ResponseWriter, r *http.Request) {
 	s.startSyncJob(w, r, 90, s.syncer.StartAvgHRSync)
 }

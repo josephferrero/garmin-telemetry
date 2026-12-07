@@ -17,37 +17,22 @@
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
       <form hx-post="/sync" hx-target="#sync-status" hx-swap="innerHTML">
         <input type="hidden" name="days" value="7">
-        <button type="submit" class="btn btn-primary">Sync Last 7 Days</button>
+        <button type="submit" class="btn btn-primary">Sync Recent (7d)</button>
       </form>
-      <form hx-post="/sync" hx-target="#sync-status" hx-swap="innerHTML" style="display:flex;gap:6px">
+      <form hx-post="/sync/all" hx-target="#sync-status" hx-swap="innerHTML" style="display:flex;gap:6px">
         <select name="days">
-          <option value="30">Backfill 30 Days</option>
-          <option value="90" selected>Backfill 90 Days</option>
-          <option value="180">Backfill 180 Days</option>
-          <option value="365">Backfill 1 Year</option>
-          <option value="730">Backfill 2 Years</option>
+          <option value="30">30 Days</option>
+          <option value="90">90 Days</option>
+          <option value="180">180 Days</option>
+          <option value="365" selected>1 Year</option>
+          <option value="730">2 Years</option>
         </select>
-        <button type="submit" class="btn">Run Backfill</button>
-      </form>
-      <form hx-post="/sync/avg-hr" hx-target="#sync-status" hx-swap="innerHTML" style="display:flex;gap:6px">
-        <select name="days">
-          <option value="30">24h Avg HR (30d)</option>
-          <option value="90" selected>24h Avg HR (90d)</option>
-          <option value="180">24h Avg HR (180d)</option>
-          <option value="365">24h Avg HR (1Y)</option>
-        </select>
-        <button type="submit" class="btn">Backfill Avg HR</button>
-      </form>
-      <form hx-post="/sync/raw" hx-target="#sync-status" hx-swap="innerHTML" style="display:flex;gap:6px">
-        <select name="days">
-          <option value="30" selected>Raw Intraday + FIT (30d)</option>
-          <option value="90">Raw Intraday + FIT (90d)</option>
-          <option value="180">Raw Intraday + FIT (180d)</option>
-          <option value="0">Raw Intraday + FIT (All Synced)</option>
-        </select>
-        <button type="submit" class="btn">Pull All Raw</button>
+        <button type="submit" class="btn">Sync Everything</button>
       </form>
     </div>
+    <p style="margin:0 0 12px;color:var(--muted);font-size:12px">
+      Sync Everything pulls all summaries, 2-min HR, 5-min HRV, sleep, VO2 max, Fitness Age, SpO2, Body Battery, Hydration, and activity .FIT files (resumable, skips already-cached raw dates).
+    </p>
     {{else}}
     <p style="color:var(--muted);margin-top:0">Running with synthetic 180-day demo data. Reset database below to connect your real Garmin Personal API Key.</p>
     {{end}}
@@ -55,6 +40,12 @@
     <div id="sync-status">
       {{template "sync_status_inner" .SyncProgress}}
     </div>
+
+    {{if .CursorErrors}}
+    <div style="margin-top:12px;font-size:12px;color:var(--amber)" class="mono">
+      {{range .CursorErrors}}<div>Notice: {{.}}</div>{{end}}
+    </div>
+    {{end}}
 
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)" class="mono">
       JWT Cache: {{.TokenExpiryText}} &middot; Region: {{.Region}}
@@ -68,9 +59,11 @@
         <tr><td>Date Span</td><td class="mono">{{.Coverage.EarliestDate}} &rarr; {{.Coverage.LatestDate}}</td></tr>
         <tr><td>Daily Summaries</td><td class="mono">{{.Coverage.SummaryDays}} days ({{.Coverage.IntradayHRDays}} raw 2-min HR)</td></tr>
         <tr><td>Overnight HRV</td><td class="mono">{{.Coverage.HRVDays}} nights ({{.Coverage.IntradayHRVDays}} raw 5-min HRV)</td></tr>
-        <tr><td>Sleep Sessions</td><td class="mono">{{.Coverage.SleepDays}} nights ({{.Coverage.IntradaySleepDays}} raw epochs)</td></tr>
+        <tr><td>Sleep Sessions</td><td class="mono">{{.Coverage.SleepDays}} nights</td></tr>
         <tr><td>Activities</td><td class="mono">{{.Coverage.Activities}} ({{.Coverage.FITStreams}} FIT parsed)</td></tr>
-        <tr><td>Weight Logs</td><td class="mono">{{.Coverage.WeightDays}} entries</td></tr>
+        <tr><td>VO2 Max / Body Battery</td><td class="mono">{{.Coverage.MaxMETDays}} / {{.Coverage.BodyBatteryDays}} days</td></tr>
+        <tr><td>SpO2 / Hydration / Weight</td><td class="mono">{{.Coverage.SpO2Days}} / {{.Coverage.HydrationDays}} / {{.Coverage.WeightDays}} days</td></tr>
+        <tr><td>Fitness Age</td><td class="mono">{{.Coverage.FitnessAgeDays}} records</td></tr>
       </tbody>
     </table>
   </div>
