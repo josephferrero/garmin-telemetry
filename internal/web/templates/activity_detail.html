@@ -1,0 +1,111 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <p style="margin:0 0 4px"><a href="/activities" hx-boost="true">&larr; Back to Activities</a></p>
+    <h1 class="page-title">{{.Activity.ActivityName}}</h1>
+    <p class="page-sub mono">{{.Activity.StartTimeLocal}} &middot; {{.Activity.ActivityType}}</p>
+  </div>
+  {{if and (not .Activity.FITFetched) (not .DemoMode)}}
+  <form method="post" action="/activities/{{.Activity.ActivityID}}/fetch-fit">
+    <button type="submit" class="btn btn-primary">Download &amp; Parse .FIT Telemetry</button>
+  </form>
+  {{end}}
+</div>
+
+{{if .Notice}}
+<div class="err-box">{{.Notice}}</div>
+{{end}}
+
+<div class="grid-4">
+  <div class="card">
+    <div class="card-head"><span class="card-title">Duration</span></div>
+    <div class="kpi-val">{{.DurationFmt}}</div>
+    <div class="kpi-sub">TRIMP load: {{.TRIMPFmt}}</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Heart Rate</span></div>
+    <div class="kpi-val">{{.AvgHRFmt}} <span style="font-size:13px;color:var(--muted)">avg</span></div>
+    <div class="kpi-sub">Max: {{.MaxHRFmt}} bpm &middot; 1m drop: {{.HRRecFmt}}</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Distance &amp; Climb</span></div>
+    <div class="kpi-val">{{.DistFmt}}</div>
+    <div class="kpi-sub">Elevation gain: {{.ElevFmt}}</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Energy</span></div>
+    <div class="kpi-val">{{.CaloriesFmt}} <span style="font-size:13px;color:var(--muted)">kcal</span></div>
+    <div class="kpi-sub">FIT status: {{if .Activity.FITFetched}}Parsed{{else}}Summary only{{end}}</div>
+  </div>
+</div>
+
+{{if .HasStream}}
+  {{if .Activity.HasGPS}}
+  <div class="grid-2" style="margin-bottom:14px">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">GPS Trail Route</h2>
+        <span class="card-meta">Hover telemetry chart to track position</span>
+      </div>
+      <div id="trail-map" class="map-box" data-track-url="/api/activities/{{.Activity.ActivityID}}/track" data-style-url="{{.MapStyleURL}}"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">Telemetry Stack (HR &middot; Elevation &middot; Speed)</h2>
+        <span class="card-meta">Synchronized with map cursor</span>
+      </div>
+      <div class="chart-box" style="height:380px" data-telemetry-chart="true" data-chart-url="/api/charts/activity-telemetry/{{.Activity.ActivityID}}"></div>
+    </div>
+  </div>
+  {{else}}
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-head">
+      <h2 class="card-title">Session Heart Rate &amp; Telemetry</h2>
+    </div>
+    <div class="chart-box" data-telemetry-chart="true" data-chart-url="/api/charts/activity-telemetry/{{.Activity.ActivityID}}"></div>
+  </div>
+  {{end}}
+{{else}}
+<div class="card" style="margin-bottom:14px">
+  <p style="margin:0;color:var(--muted)">Per-second telemetry (.FIT) has not been downloaded yet. Click "Download &amp; Parse .FIT Telemetry" above to pull HR samples, zone breakdown, and GPS coordinates.</p>
+</div>
+{{end}}
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-head"><h2 class="card-title">Heart Rate Zone Breakdown</h2></div>
+    <table>
+      <thead><tr><th>Zone</th><th>Minutes</th><th>Share</th></tr></thead>
+      <tbody>
+        {{range .Zones}}
+        <tr>
+          <td class="mono">{{.Name}}</td>
+          <td class="mono">{{.Minutes}}</td>
+          <td class="mono">{{.Share}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2 class="card-title">Laps</h2></div>
+    <table>
+      <thead><tr><th>Lap</th><th>Duration</th><th>Distance</th><th>Avg / Max HR</th><th>Ascent</th></tr></thead>
+      <tbody>
+        {{range .Laps}}
+        <tr>
+          <td class="mono">#{{.LapIndex}}</td>
+          <td class="mono">{{.DurationFmt}}</td>
+          <td class="mono">{{.DistanceFmt}}</td>
+          <td class="mono">{{.AvgHR}} / {{.MaxHR}}</td>
+          <td class="mono">{{.ElevFmt}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="5" style="color:var(--muted)">No lap splits available.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}

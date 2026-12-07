@@ -1,0 +1,17 @@
+services:
+  garmin-telemetry:
+    build: .
+    container_name: garmin-telemetry
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      TRUST_PROXY: "true"
+    volumes:
+      - telemetry_data:/data
+
+volumes:
+  telemetry_data:

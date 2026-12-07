@@ -1,0 +1,94 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Sync Control &amp; Data Hygiene</h1>
+    <p class="page-sub">Manage Garmin Personal API syncing, 24h JWT status, HR calibration, and local storage</p>
+  </div>
+</div>
+
+<div class="grid-2" style="margin-bottom:14px">
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title">Garmin Personal API Sync</h2>
+      <span class="badge {{if .DemoMode}}badge-warn{{else}}badge-good{{end}}">{{if .DemoMode}}DEMO MODE{{else}}LIVE KEY{{end}}</span>
+    </div>
+
+    {{if not .DemoMode}}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <form hx-post="/sync" hx-target="#sync-status" hx-swap="innerHTML">
+        <input type="hidden" name="days" value="7">
+        <button type="submit" class="btn btn-primary">Sync Last 7 Days</button>
+      </form>
+      <form hx-post="/sync" hx-target="#sync-status" hx-swap="innerHTML" style="display:flex;gap:6px">
+        <select name="days">
+          <option value="30">Backfill 30 Days</option>
+          <option value="90" selected>Backfill 90 Days</option>
+          <option value="180">Backfill 180 Days</option>
+          <option value="365">Backfill 1 Year</option>
+          <option value="730">Backfill 2 Years</option>
+        </select>
+        <button type="submit" class="btn">Run Backfill</button>
+      </form>
+    </div>
+    {{else}}
+    <p style="color:var(--muted);margin-top:0">Running with synthetic 180-day demo data. Reset database below to connect your real Garmin Personal API Key.</p>
+    {{end}}
+
+    <div id="sync-status">
+      {{template "sync_status_inner" .SyncProgress}}
+    </div>
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)" class="mono">
+      JWT Cache: {{.TokenExpiryText}} &middot; Region: {{.Region}}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2 class="card-title">Local SQLite Coverage</h2></div>
+    <table>
+      <tbody>
+        <tr><td>Date Span</td><td class="mono">{{.Coverage.EarliestDate}} &rarr; {{.Coverage.LatestDate}}</td></tr>
+        <tr><td>Daily Summaries</td><td class="mono">{{.Coverage.SummaryDays}} days</td></tr>
+        <tr><td>Overnight HRV</td><td class="mono">{{.Coverage.HRVDays}} nights</td></tr>
+        <tr><td>Sleep Sessions</td><td class="mono">{{.Coverage.SleepDays}} nights</td></tr>
+        <tr><td>Activities</td><td class="mono">{{.Coverage.Activities}} ({{.Coverage.FITStreams}} FIT parsed)</td></tr>
+        <tr><td>Weight Logs</td><td class="mono">{{.Coverage.WeightDays}} entries</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-head"><h2 class="card-title">HR Calibration (for TRIMP &amp; Zones)</h2></div>
+    <form method="post" action="/settings/biometrics">
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:140px">
+          <label for="max_hr">Max Heart Rate (bpm)</label>
+          <input id="max_hr" name="max_hr" type="number" min="120" max="230" value="{{.Biometrics.MaxHR}}">
+        </div>
+        <div class="field" style="flex:1;min-width:140px">
+          <label for="resting_hr">Resting HR Fallback (bpm)</label>
+          <input id="resting_hr" name="resting_hr" type="number" min="30" max="110" value="{{.Biometrics.RestingHRFallback}}">
+        </div>
+      </div>
+      <button type="submit" class="btn">Save Biometrics</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2 class="card-title">Key &amp; Storage Hygiene</h2></div>
+    <p style="margin:0 0 12px;color:var(--muted);font-size:13px">
+      Purge Key removes your encrypted Garmin API key and sessions while keeping archived telemetry. Reset wipes everything.
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <form method="post" action="/settings/purge-key">
+        <button type="submit" class="btn">Purge API Key &amp; Logout</button>
+      </form>
+      <form method="post" action="/settings/reset-db">
+        <button type="submit" class="btn btn-danger">Reset All Data &amp; Logout</button>
+      </form>
+    </div>
+  </div>
+</div>
+{{end}}

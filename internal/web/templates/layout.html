@@ -1,0 +1,39 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — Garmin Telemetry</title>
+  <link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/vendor/echarts.min.js" defer></script>
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-dot"></span>
+      <span>GARMIN TELEMETRY</span>
+      {{if .DemoMode}}<span class="badge badge-warn">DEMO</span>{{end}}
+    </a>
+    <nav class="nav">
+      <a href="/" hx-boost="true" class="{{if eq .ActiveNav "overview"}}active{{end}}">Overview</a>
+      <a href="/sleep" hx-boost="true" class="{{if eq .ActiveNav "sleep"}}active{{end}}">Sleep</a>
+      <a href="/correlations" hx-boost="true" class="{{if eq .ActiveNav "correlations"}}active{{end}}">Correlations</a>
+      <a href="/activities" hx-boost="true" class="{{if eq .ActiveNav "activities"}}active{{end}}">Activities</a>
+      <a href="/settings" hx-boost="true" class="{{if eq .ActiveNav "settings"}}active{{end}}">Settings</a>
+    </nav>
+    <div class="topbar-actions">
+      <button type="button" class="btn btn-sm" data-toggle-theme>Theme</button>
+      <form method="post" action="/logout" style="margin:0">
+        <button type="submit" class="btn btn-sm">Logout</button>
+      </form>
+    </div>
+  </header>
+  <main class="container">
+    {{template "content" .}}
+  </main>
+</body>
+</html>
+{{end}}

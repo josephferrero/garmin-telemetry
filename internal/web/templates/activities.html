@@ -1,0 +1,71 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Strength, Hiking &amp; General Fitness</h1>
+    <p class="page-sub">HR-based TRIMP load, zone balance, elevation, and consistency across recorded sessions</p>
+  </div>
+  <div class="segmented">
+    {{range .SportOptions}}
+    <a href="/activities?sport={{.Key}}" hx-boost="true" class="{{if eq $.Sport .Key}}active{{end}}">{{.Label}}</a>
+    {{end}}
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head">
+    <h2 class="card-title">Daily Load Calendar Heatmap</h2>
+    <span class="card-meta">TRIMP intensity</span>
+  </div>
+  <div class="chart-sm" data-chart-url="/api/charts/activity-calendar?sport={{.Sport}}"></div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head">
+    <h2 class="card-title">Weekly HR Zone Distribution &amp; Elevation</h2>
+    <span class="card-meta">Minutes in Z1–Z5 + elevation gain (m)</span>
+  </div>
+  <div class="chart-box" data-chart-url="/api/charts/weekly-zones?sport={{.Sport}}"></div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2 class="card-title">Recorded Sessions ({{len .Activities}})</h2>
+    <span class="card-meta">Click any activity to inspect telemetry &amp; route</span>
+  </div>
+  <div style="overflow-x:auto">
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Activity</th>
+          <th>Type</th>
+          <th>Duration</th>
+          <th>Dist / Elev</th>
+          <th>Avg / Max HR</th>
+          <th>TRIMP</th>
+          <th>FIT</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Activities}}
+        <tr>
+          <td class="mono">{{.CalendarDate}}</td>
+          <td><a href="/activities/{{.ActivityID}}" hx-boost="true"><strong>{{.ActivityName}}</strong></a></td>
+          <td class="mono" style="color:var(--muted)">{{.ActivityType}}</td>
+          <td class="mono">{{.DurationFmt}}</td>
+          <td class="mono">{{.DistElevFmt}}</td>
+          <td class="mono">{{.HRFmt}}</td>
+          <td class="mono">{{.TRIMPFmt}}</td>
+          <td>
+            {{if .FITFetched}}<span class="badge badge-good">CACHED</span>
+            {{else}}<span class="badge badge-muted">SUMMARY</span>{{end}}
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="8" style="color:var(--muted)">No activities matching this filter.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}

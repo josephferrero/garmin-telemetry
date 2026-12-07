@@ -1,0 +1,92 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Autonomic Command Center</h1>
+    <p class="page-sub">Rolling 60-day baseline (&plusmn;1 SD) across HRV, resting heart rate, sleep timing, and HR load</p>
+  </div>
+  <div class="segmented">
+    {{range .RangeOptions}}
+    <a href="/?range={{.Key}}" hx-boost="true" class="{{if eq $.Range .Key}}active{{end}}">{{.Label}}</a>
+    {{end}}
+  </div>
+</div>
+
+{{if not .HasData}}
+<div class="card">
+  <p style="margin:0 0 10px">No physiology data synced yet.</p>
+  <a href="/settings" class="btn btn-primary">Go to Settings to Sync</a>
+</div>
+{{else}}
+
+<div class="grid-4">
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Overnight HRV</span>
+      <span class="badge {{.HRVBadgeClass}}">{{.HRVBadgeText}}</span>
+    </div>
+    <div class="kpi-val">{{.LatestHRV}} <span style="font-size:13px;color:var(--muted)">ms</span></div>
+    <div class="kpi-sub">60d base: {{.HRVBase}} &middot; 7d avg: {{.HRV7d}}</div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Resting Heart Rate</span>
+      <span class="badge {{.RHRBadgeClass}}">{{.RHRBadgeText}}</span>
+    </div>
+    <div class="kpi-val">{{.LatestRHR}} <span style="font-size:13px;color:var(--muted)">bpm</span></div>
+    <div class="kpi-sub">60d base: {{.RHRBase}} &middot; 7d avg: {{.RHR7d}}</div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Sleep Regularity (30d)</span>
+      <span class="badge {{.SleepBadgeClass}}">{{.SleepBadgeText}}</span>
+    </div>
+    <div class="kpi-val">&plusmn;{{.BedSDMin}} <span style="font-size:13px;color:var(--muted)">min</span></div>
+    <div class="kpi-sub">Median: {{.MedianSleepH}}h &middot; Jetlag: {{.SocialJetlag}}</div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">7d HR Load / ACWR</span>
+      <span class="badge {{.LoadBadgeClass}}">{{.LoadBadgeText}}</span>
+    </div>
+    <div class="kpi-val">{{.Load7d}} <span style="font-size:13px;color:var(--muted)">TRIMP</span></div>
+    <div class="kpi-sub">{{.ActiveDays7d}} active days &middot; {{.Strength7d}} strength</div>
+  </div>
+</div>
+
+{{if .Flags}}
+<div class="flags">
+  {{range .Flags}}
+  <div class="flag flag-{{.Severity}}">
+    <div>
+      <strong>{{.Title}}</strong>
+      <span style="color:var(--muted);margin-left:8px;font-family:var(--mono);font-size:12px">{{.Detail}}</span>
+    </div>
+    <span class="badge badge-{{.Severity}}">{{.Severity}}</span>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+<div class="grid-2-1">
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title">Autonomic Timeline (HRV &plusmn;1SD &middot; RHR &plusmn;1SD &middot; Daily TRIMP)</h2>
+      <span class="card-meta">{{.RangeLabel}}</span>
+    </div>
+    <div class="chart-tall" data-chart-url="/api/charts/autonomic?range={{.Range}}"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title">30-Day Autonomic Quadrant</h2>
+      <span class="card-meta">HRV Z vs RHR Z</span>
+    </div>
+    <div class="chart-tall" data-chart-url="/api/charts/quadrant"></div>
+  </div>
+</div>
+
+{{end}}
+{{end}}

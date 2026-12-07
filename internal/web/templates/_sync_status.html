@@ -1,0 +1,23 @@
+{{define "sync_status_inner"}}
+{{if .Running}}
+<div hx-get="/sync/status" hx-trigger="every 1s" hx-target="#sync-status" hx-swap="innerHTML">
+  <div style="display:flex;justify-content:space-between;font-size:12px" class="mono">
+    <span>{{.Phase}}</span>
+    <span>{{.ChunksDone}}/{{.ChunksTotal}} chunks &middot; {{.RecordsUpserted}} rows</span>
+  </div>
+  <div class="progress-bar">
+    <div class="progress-fill" style="width:{{.Pct}}%"></div>
+  </div>
+</div>
+{{else if .LastError}}
+<div class="err-box" style="margin:0">Sync failed: {{.LastError}}</div>
+{{else if gt .RecordsUpserted 0}}
+<div class="badge badge-good">Last sync complete: {{.RecordsUpserted}} records upserted</div>
+{{else}}
+<div style="color:var(--muted);font-size:12px" class="mono">Idle — ready to sync.</div>
+{{end}}
+{{end}}
+
+{{define "sync_status_fragment"}}
+{{template "sync_status_inner" .}}
+{{end}}

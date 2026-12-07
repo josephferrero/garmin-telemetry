@@ -1,0 +1,61 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Sleep Timing &amp; Circadian Regularity</h1>
+    <p class="page-sub">Midnight-safe clock alignment (20:00–12:00), social jetlag, and sleep stage architecture</p>
+  </div>
+  <div class="segmented">
+    {{range .RangeOptions}}
+    <a href="/sleep?range={{.Key}}" hx-boost="true" class="{{if eq $.Range .Key}}active{{end}}">{{.Label}}</a>
+    {{end}}
+  </div>
+</div>
+
+<div class="grid-4">
+  <div class="card">
+    <div class="card-head"><span class="card-title">Bedtime Regularity (30d &sigma;)</span></div>
+    <div class="kpi-val">&plusmn;{{.BedSD}} <span style="font-size:13px;color:var(--muted)">min</span></div>
+    <div class="kpi-sub">Median bedtime: {{.MedianBed}}</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Wake Regularity (30d &sigma;)</span></div>
+    <div class="kpi-val">&plusmn;{{.WakeSD}} <span style="font-size:13px;color:var(--muted)">min</span></div>
+    <div class="kpi-sub">Median wake: {{.MedianWake}}</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Social Jetlag (Wknd - Wkdy)</span></div>
+    <div class="kpi-val">{{.SocialJetlag}} <span style="font-size:13px;color:var(--muted)">min</span></div>
+    <div class="kpi-sub">Midpoint shift Fri/Sat vs Sun–Thu</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Median Duration &amp; Efficiency</span></div>
+    <div class="kpi-val">{{.MedianHours}} <span style="font-size:13px;color:var(--muted)">h</span></div>
+    <div class="kpi-sub">Avg efficiency: {{.AvgEfficiency}}%</div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head">
+    <h2 class="card-title">Bedtime-to-Wake Ribbon &amp; Sleep Midpoint</h2>
+    <span class="card-meta">Wrapped 20:00 → 12:00 local time</span>
+  </div>
+  <div class="chart-box" data-chart-url="/api/charts/sleep-ribbon?range={{.Range}}"></div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title">Sleep Stage Architecture</h2>
+      <span class="card-meta">Deep / REM / Light / Awake</span>
+    </div>
+    <div class="chart-box" data-chart-url="/api/charts/sleep-stages?range={{.Range}}"></div>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title">Bedtime Delay vs Same-Night HRV Z-Score</h2>
+      <span class="card-meta">Minutes past personal median</span>
+    </div>
+    <div class="chart-box" data-chart-url="/api/charts/sleep-scatter?range={{.Range}}"></div>
+  </div>
+</div>
+{{end}}
