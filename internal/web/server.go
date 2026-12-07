@@ -77,6 +77,7 @@ func NewServer(cfg config.Config, log *slog.Logger, store *db.Store, vault *cryp
 	// Protected pages.
 	mux.Handle("GET /{$}", s.requireAuth(s.handleOverview))
 	mux.Handle("GET /sleep", s.requireAuth(s.handleSleep))
+	mux.Handle("GET /sleep/{date}", s.requireAuth(s.handleSleepNight))
 	mux.Handle("GET /correlations", s.requireAuth(s.handleCorrelations))
 	mux.Handle("GET /correlations/drilldown", s.requireAuth(s.handleCorrelationsDrilldown))
 	mux.Handle("GET /activities", s.requireAuth(s.handleActivities))
@@ -86,7 +87,9 @@ func NewServer(cfg config.Config, log *slog.Logger, store *db.Store, vault *cryp
 	// Protected actions & HTMX sync fragments.
 	mux.Handle("POST /sync", s.requireAuth(s.handleSyncStart))
 	mux.Handle("POST /sync/avg-hr", s.requireAuth(s.handleSyncAvgHR))
+	mux.Handle("POST /sync/raw", s.requireAuth(s.handleSyncRaw))
 	mux.Handle("GET /sync/status", s.requireAuth(s.handleSyncStatus))
+	mux.Handle("POST /sleep/{date}/fetch", s.requireAuth(s.handleFetchNight))
 	mux.Handle("POST /activities/{id}/fetch-fit", s.requireAuth(s.handleFetchFIT))
 	mux.Handle("POST /settings/biometrics", s.requireAuth(s.handleSaveBiometrics))
 	mux.Handle("POST /settings/purge-key", s.requireAuth(s.handlePurgeKey))
@@ -99,6 +102,7 @@ func NewServer(cfg config.Config, log *slog.Logger, store *db.Store, vault *cryp
 	mux.Handle("GET /api/charts/sleep-ribbon", s.requireAuth(s.handleChartSleepRibbon))
 	mux.Handle("GET /api/charts/sleep-stages", s.requireAuth(s.handleChartSleepStages))
 	mux.Handle("GET /api/charts/sleep-scatter", s.requireAuth(s.handleChartSleepScatter))
+	mux.Handle("GET /api/charts/night/{date}", s.requireAuth(s.handleChartNight))
 	mux.Handle("GET /api/charts/corr-heatmap", s.requireAuth(s.handleChartCorrHeatmap))
 	mux.Handle("GET /api/charts/corr-scatter", s.requireAuth(s.handleChartCorrScatter))
 	mux.Handle("GET /api/charts/activity-calendar", s.requireAuth(s.handleChartActivityCalendar))
@@ -130,6 +134,7 @@ func (s *Server) loadTemplates() error {
 	pageFiles := []string{
 		"overview.html",
 		"sleep.html",
+		"sleep_night.html",
 		"correlations.html",
 		"activities.html",
 		"activity_detail.html",

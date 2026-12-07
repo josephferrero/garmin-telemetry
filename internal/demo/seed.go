@@ -2,6 +2,7 @@ package demo
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"math/rand/v2"
 	"time"
@@ -233,6 +234,27 @@ func Seed(ctx context.Context, store *db.Store, vault *crypto.Vault) error {
 		remSec := int(float64(sleepSec) * (0.22 + rng.Float64()*0.05))
 		lightSec := sleepSec - deepSec - remSec
 
+		awakeCount := 1 + rng.IntN(3)
+		sleepStress := 11.0 + float64(strainInt(strainBlock))*6.0 + rng.Float64()*4.0
+		restQual := "GOOD"
+		if awakeCount >= 3 || strainBlock {
+			restQual = "POOR"
+		} else if awakeCount == 2 {
+			restQual = "FAIR"
+		}
+		rawSleepBytes, _ := json.Marshal(map[string]any{
+			"demo":                     true,
+			"awakeCount":               awakeCount,
+			"avgSleepStress":           math.Round(sleepStress),
+			"sleepStartTimestampGMT":   bedTime.UnixMilli(),
+			"sleepStartTimestampLocal": bedTime.UnixMilli(),
+			"sleepEndTimestampGMT":     wakeTime.UnixMilli(),
+			"sleepEndTimestampLocal":   wakeTime.UnixMilli(),
+			"sleepScores": map[string]any{
+				"restlessness": map[string]any{"qualifierKey": restQual},
+			},
+		})
+
 		sleeps = append(sleeps, db.DailySleep{
 			CalendarDate:      dStr,
 			SleepStartLocalMS: bedTime.UnixMilli(),
@@ -244,8 +266,65 @@ func Seed(ctx context.Context, store *db.Store, vault *crypto.Vault) error {
 			AwakeSeconds:      awakeMins * 60,
 			AvgOvernightHR:    math.Round(rhr + 1.5),
 			AvgRespiration:    14.2 + rng.NormFloat64()*0.5,
-			RawJSON:           `{"demo":true}`,
+			RawJSON:           string(rawSleepBytes),
 		})
+
+		if i >= days-8 {
+			// Seed 2-min continuous HR across the day (used for overnight window).
+			dayStartMS := day.UnixMilli()
+			var hrVals [][]any
+			for m := 0; m < 1440; m += 2 {
+				tMS := dayStartMS + int64(m)*60*1000
+				bpm := rhr + 16 + 10*math.Sin(float64(m)/220.0) + rng.NormFloat64()*3
+				if m < 420 || m > 1350 {
+					bpm = rhr + 2 + rng.NormFloat64()*2.5
+				}
+				hrVals = append(hrVals, []any{tMS, math.Round(clamp(bpm, 44, 140))})
+			}
+			hrRaw, _ := json.Marshal(map[string]any{"calendarDate": dStr, "heartRateValues": hrVals})
+			_ = store.UpsertIntradayHR(ctx, dStr, math.Round((rhr+13)*10)/10, string(hrRaw))
+		}
+		if i >= days-7 {
+			// Seed 5-min overnight HRV readings & minute-level sleep movement.
+			var hrvReads []map[string]any
+			var mov []map[string]any
+			totalNightMin := int(wakeTime.Sub(bedTime).Minutes())
+			for m := 0; m < totalNightMin; m += 5 {
+				ts := bedTime.Add(time.Duration(m) * time.Minute)
+				val := hrv + 4*math.Sin(float64(m)/90.0) + rng.NormFloat64()*4
+				hrvReads = append(hrvReads, map[string]any{
+					"hrvValue":         math.Round(clamp(val, 22, 95)),
+					"readingTimeGMT":   ts.Format("2006-01-02T15:04:05.0"),
+					"readingTimeLocal": ts.Format("2006-01-02T15:04:05.0"),
+				})
+				actLvl := 0.1 + math.Abs(rng.NormFloat64())*0.35
+				if m > 120 && m < 145 {
+					actLvl = 1.8
+				}
+				mov = append(mov, map[string]any{
+					"startGMT":      ts.Format("2006-01-02T15:04:05.0"),
+					"endGMT":        ts.Add(5 * time.Minute).Format("2006-01-02T15:04:05.0"),
+					"activityLevel": math.Round(actLvl*100) / 100,
+				})
+			}
+			hrvRaw, _ := json.Marshal(map[string]any{"hrvReadings": hrvReads})
+			_ = store.UpsertIntradayHRV(ctx, dStr, string(hrvRaw))
+			slpRaw, _ := json.Marshal(map[string]any{
+				"dailySleepDTO": map[string]any{
+					"calendarDate":             dStr,
+					"sleepTimeSeconds":         sleepSec,
+					"awakeSleepSeconds":        awakeMins * 60,
+					"awakeCount":               awakeCount,
+					"avgSleepStress":           math.Round(sleepStress),
+					"sleepStartTimestampGMT":   bedTime.UnixMilli(),
+					"sleepStartTimestampLocal": bedTime.UnixMilli(),
+					"sleepEndTimestampGMT":     wakeTime.UnixMilli(),
+					"sleepEndTimestampLocal":   wakeTime.UnixMilli(),
+				},
+				"sleepMovement": mov,
+			})
+			_ = store.UpsertIntradaySleep(ctx, dStr, string(slpRaw))
+		}
 
 		bbCharged := int(clamp(68-0.12*prevLoad+rng.NormFloat64()*6, 32, 92))
 		bbDrained := int(clamp(55+0.15*dayLoad+float64(stress-25)*0.4, 30, 88))
@@ -404,6 +483,13 @@ func generateHikePoints(durSec int, avgHR, elevGain float64, seedOffset int) []s
 		}
 	}
 	return pts
+}
+
+func strainInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func clamp(v, lo, hi float64) float64 {

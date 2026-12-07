@@ -111,9 +111,16 @@ func TestAuthGuardCookiesCSRFAndDemoFlow(t *testing.T) {
 	}
 	hikeID := acts[0].ActivityID
 
+	sleeps, err := store.ListDailySleep(t.Context(), "", "")
+	if err != nil || len(sleeps) == 0 {
+		t.Fatalf("expected demo sleep rows")
+	}
+	nightDate := sleeps[len(sleeps)-1].CalendarDate
+
 	pages := []string{
 		"/",
 		"/sleep",
+		"/sleep/" + nightDate,
 		"/correlations",
 		"/correlations/drilldown?driver=trimp&outcome=hrv_z&lag=1",
 		"/activities",
@@ -138,6 +145,7 @@ func TestAuthGuardCookiesCSRFAndDemoFlow(t *testing.T) {
 		"/api/charts/sleep-ribbon?range=90",
 		"/api/charts/sleep-stages?range=90",
 		"/api/charts/sleep-scatter?range=90",
+		"/api/charts/night/" + nightDate,
 		"/api/charts/corr-heatmap?outcome=hrv_z",
 		"/api/charts/corr-scatter?driver=trimp&outcome=hrv_z&lag=1",
 		"/api/charts/activity-calendar?sport=all",

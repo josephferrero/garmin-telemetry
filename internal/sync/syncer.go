@@ -2,10 +2,12 @@ package sync
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	stdsync "sync"
 	"time"
 
@@ -109,6 +111,94 @@ func (s *Syncer) StartAvgHRSync(days int) error {
 	})
 }
 
+// StartFullRawSync backfills all missing raw intraday HR, HRV, sleep, and activity FIT files.
+// Pass days <= 0 to cover all synced history.
+func (s *Syncer) StartFullRawSync(days int) error {
+	return s.startJob(func(ctx context.Context) error {
+		client, _, err := s.BuildClient(ctx)
+		if err != nil {
+			return err
+		}
+		var from, to string
+		if days > 0 {
+			end := garmin.Today()
+			from = end.AddDays(-(days - 1)).String()
+			to = end.String()
+		}
+
+		missHR, err := s.store.ListDatesMissingIntradayHR(ctx, from, to)
+		if err != nil {
+			return err
+		}
+		missHRV, err := s.store.ListDatesMissingIntradayHRV(ctx, from, to)
+		if err != nil {
+			return err
+		}
+		missSleep, err := s.store.ListDatesMissingIntradaySleep(ctx, from, to)
+		if err != nil {
+			return err
+		}
+		missFIT, err := s.store.ListActivitiesMissingFIT(ctx)
+		if err != nil {
+			return err
+		}
+
+		needHR := toSet(missHR)
+		needHRV := toSet(missHRV)
+		needSleep := toSet(missSleep)
+
+		dateSet := make(map[string]bool)
+		for _, d := range missHR {
+			dateSet[d] = true
+		}
+		for _, d := range missHRV {
+			dateSet[d] = true
+		}
+		for _, d := range missSleep {
+			dateSet[d] = true
+		}
+		allDates := make([]string, 0, len(dateSet))
+		for d := range dateSet {
+			allDates = append(allDates, d)
+		}
+		// Newest first so recent nights appear immediately.
+		sort.Slice(allDates, func(i, j int) bool { return allDates[i] > allDates[j] })
+
+		total := len(missHR) + len(missHRV) + len(missSleep) + len(missFIT)
+		if total == 0 {
+			return nil
+		}
+		s.mu.Lock()
+		s.progress.ChunksTotal = total
+		s.mu.Unlock()
+
+		for _, dStr := range allDates {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err := s.fetchDayIntraday(ctx, client, dStr, needHR[dStr], needHRV[dStr], needSleep[dStr], true); err != nil {
+				return err
+			}
+		}
+
+		for _, id := range missFIT {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			s.setPhase(fmt.Sprintf("Downloading activity .FIT #%d", id))
+			if err := s.fetchAndStoreFITWithClient(ctx, client, id); err != nil {
+				if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+					return err
+				}
+				s.addProgress(1, 0)
+				continue
+			}
+			s.addProgress(1, 1)
+		}
+		return nil
+	})
+}
+
 func (s *Syncer) startJob(fn func(context.Context) error) error {
 	s.mu.Lock()
 	if s.progress.Running {
@@ -123,7 +213,7 @@ func (s *Syncer) startJob(fn func(context.Context) error) error {
 	s.mu.Unlock()
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 		defer cancel()
 		err := fn(ctx)
 		s.mu.Lock()
@@ -238,7 +328,179 @@ func (s *Syncer) runSync(ctx context.Context, days int) error {
 			return err
 		}
 	}
+
+	// Automatically fetch full night intraday (HRV + Sleep + prior-evening HR) for the last 7 days.
+	nightStart := end.AddDays(-6).String()
+	missHRV, _ := s.store.ListDatesMissingIntradayHRV(ctx, nightStart, end.String())
+	missSlp, _ := s.store.ListDatesMissingIntradaySleep(ctx, nightStart, end.String())
+	needHRV := toSet(missHRV)
+	needSlp := toSet(missSlp)
+	if len(needHRV) > 0 || len(needSlp) > 0 {
+		s.mu.Lock()
+		s.progress.ChunksTotal += len(needHRV) + len(needSlp)
+		s.mu.Unlock()
+		for i := 0; i < 7; i++ {
+			dStr := end.AddDays(-i).String()
+			if needHRV[dStr] || needSlp[dStr] {
+				if err := s.fetchDayIntraday(ctx, client, dStr, false, needHRV[dStr], needSlp[dStr], false); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	return nil
+}
+
+// FetchNightIntraday fetches raw intraday HR (including previous evening), 5-min HRV, and detailed sleep for dateStr.
+func (s *Syncer) FetchNightIntraday(ctx context.Context, dateStr string) error {
+	client, _, err := s.BuildClient(ctx)
+	if err != nil {
+		return err
+	}
+	d, err := garmin.ParseDate(dateStr)
+	if err != nil {
+		return err
+	}
+	prevStr := d.AddDays(-1).String()
+	needPrevHR := s.missingRaw(ctx, s.store.GetIntradayHR, prevStr)
+	needHR := s.missingRaw(ctx, s.store.GetIntradayHR, dateStr)
+	needHRV := s.missingRaw(ctx, s.store.GetIntradayHRV, dateStr)
+	needSleep := s.missingRaw(ctx, s.store.GetIntradaySleep, dateStr)
+
+	if needPrevHR {
+		if err := s.fetchDayIntraday(ctx, client, prevStr, true, false, false, false); err != nil {
+			return err
+		}
+	}
+	return s.fetchDayIntraday(ctx, client, dateStr, needHR, needHRV, needSleep, false)
+}
+
+func (s *Syncer) missingRaw(ctx context.Context, getter func(context.Context, string) (string, error), dateStr string) bool {
+	raw, err := getter(ctx, dateStr)
+	return errors.Is(err, sql.ErrNoRows) || raw == "" || raw == "{}"
+}
+
+func (s *Syncer) fetchDayIntraday(ctx context.Context, client *garmin.Client, dStr string, wantHR, wantHRV, wantSleep, trackProgress bool) error {
+	d, err := garmin.ParseDate(dStr)
+	if err != nil {
+		return nil
+	}
+	olderThan3Days := time.Since(d.Time()) > 72*time.Hour
+
+	if wantHR {
+		if trackProgress {
+			s.setPhase(fmt.Sprintf("Fetching 24h HR (%s)", dStr))
+		}
+		dhr, err := client.Wellness.DailyHeartRate(ctx, d)
+		if err != nil {
+			if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+				return err
+			}
+			if trackProgress {
+				s.addProgress(1, 0)
+			}
+		} else {
+			avg := computeAvgHR(dhr.HeartRateValues)
+			raw := string(dhr.Raw)
+			if len(dhr.HeartRateValues) == 0 {
+				if olderThan3Days {
+					raw = "{}"
+				} else {
+					raw = ""
+				}
+			}
+			if raw != "" {
+				_ = s.store.UpsertIntradayHR(ctx, dStr, avg, raw)
+			}
+			if avg > 0 {
+				_ = s.store.UpdateDailyAvgHR(ctx, dStr, avg)
+			}
+			if trackProgress {
+				if raw != "" && raw != "{}" {
+					s.addProgress(1, 1)
+				} else {
+					s.addProgress(1, 0)
+				}
+			}
+		}
+	}
+
+	if wantHRV {
+		if trackProgress {
+			s.setPhase(fmt.Sprintf("Fetching 5-min HRV (%s)", dStr))
+		}
+		hrvDay, err := client.Health.HRV(ctx, d)
+		if err != nil {
+			if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+				return err
+			}
+			if trackProgress {
+				s.addProgress(1, 0)
+			}
+		} else {
+			raw := string(hrvDay.Raw)
+			if len(hrvDay.HRVReadings) == 0 && len(raw) <= 2 {
+				if olderThan3Days {
+					raw = "{}"
+				} else {
+					raw = ""
+				}
+			}
+			if raw != "" {
+				_ = s.store.UpsertIntradayHRV(ctx, dStr, raw)
+			}
+			if trackProgress {
+				if raw != "" && raw != "{}" {
+					s.addProgress(1, 1)
+				} else {
+					s.addProgress(1, 0)
+				}
+			}
+		}
+	}
+
+	if wantSleep {
+		if trackProgress {
+			s.setPhase(fmt.Sprintf("Fetching raw sleep epochs (%s)", dStr))
+		}
+		slp, err := client.Health.DailySleep(ctx, d)
+		if err != nil {
+			if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
+				return err
+			}
+			if trackProgress {
+				s.addProgress(1, 0)
+			}
+		} else {
+			raw := string(slp.Raw)
+			if slp.DailySleepDTO.SleepTimeSeconds == 0 && len(raw) <= 2 {
+				if olderThan3Days {
+					raw = "{}"
+				} else {
+					raw = ""
+				}
+			}
+			if raw != "" {
+				_ = s.store.UpsertIntradaySleep(ctx, dStr, raw)
+			}
+			if trackProgress {
+				if raw != "" && raw != "{}" {
+					s.addProgress(1, 1)
+				} else {
+					s.addProgress(1, 0)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func toSet(items []string) map[string]bool {
+	out := make(map[string]bool, len(items))
+	for _, s := range items {
+		out[s] = true
+	}
+	return out
 }
 
 func (s *Syncer) syncAvgHRDates(ctx context.Context, client *garmin.Client, dates []string) error {
@@ -246,29 +508,8 @@ func (s *Syncer) syncAvgHRDates(ctx context.Context, client *garmin.Client, date
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		d, err := garmin.ParseDate(dStr)
-		if err != nil {
-			s.addProgress(1, 0)
-			continue
-		}
-		s.setPhase(fmt.Sprintf("Fetching 24h average HR (%s)", dStr))
-		dhr, err := client.Wellness.DailyHeartRate(ctx, d)
-		if err != nil {
-			// Skip individual missing/404 days without failing the whole sync; fail on rate-limit/auth.
-			if errors.Is(err, garmin.ErrRateLimited) || errors.Is(err, garmin.ErrUnauthorized) {
-				return err
-			}
-			s.addProgress(1, 0)
-			continue
-		}
-		avg := computeAvgHR(dhr.HeartRateValues)
-		if avg > 0 {
-			if err := s.store.UpdateDailyAvgHR(ctx, dStr, avg); err != nil {
-				return err
-			}
-			s.addProgress(1, 1)
-		} else {
-			s.addProgress(1, 0)
+		if err := s.fetchDayIntraday(ctx, client, dStr, true, false, false, true); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -524,6 +765,15 @@ func (s *Syncer) FetchAndStoreActivityFIT(ctx context.Context, activityID int64)
 	if err != nil {
 		return db.ActivityStream{}, err
 	}
+	return s.fetchAndStoreFITStream(ctx, client, activityID)
+}
+
+func (s *Syncer) fetchAndStoreFITWithClient(ctx context.Context, client *garmin.Client, activityID int64) error {
+	_, err := s.fetchAndStoreFITStream(ctx, client, activityID)
+	return err
+}
+
+func (s *Syncer) fetchAndStoreFITStream(ctx context.Context, client *garmin.Client, activityID int64) (db.ActivityStream, error) {
 	rc, err := client.Activities.DownloadActivity(ctx, activityID)
 	if err != nil {
 		return db.ActivityStream{}, err

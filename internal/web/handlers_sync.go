@@ -29,6 +29,35 @@ func (s *Server) handleSyncAvgHR(w http.ResponseWriter, r *http.Request) {
 	s.startSyncJob(w, r, 90, s.syncer.StartAvgHRSync)
 }
 
+func (s *Server) handleSyncRaw(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	days, _ := strconv.Atoi(r.FormValue("days"))
+	if days < 0 {
+		days = 0
+	}
+	if days > 730 {
+		days = 730
+	}
+	if err := s.syncer.StartFullRawSync(days); err != nil {
+		p := s.syncer.Progress()
+		if !p.Running {
+			p.LastError = err.Error()
+		}
+		s.renderPartial(w, "sync_status_fragment", toSyncStatusView(p))
+		return
+	}
+	s.renderPartial(w, "sync_status_fragment", toSyncStatusView(s.syncer.Progress()))
+}
+
+func (s *Server) handleFetchNight(w http.ResponseWriter, r *http.Request) {
+	dateStr := r.PathValue("date")
+	if err := s.syncer.FetchNightIntraday(r.Context(), dateStr); err != nil {
+		http.Redirect(w, r, fmt.Sprintf("/sleep/%s?err=%s", dateStr, err.Error()), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/sleep/%s", dateStr), http.StatusSeeOther)
+}
+
 func (s *Server) startSyncJob(w http.ResponseWriter, r *http.Request, defaultDays int, startFn func(int) error) {
 	_ = r.ParseForm()
 	days, _ := strconv.Atoi(r.FormValue("days"))

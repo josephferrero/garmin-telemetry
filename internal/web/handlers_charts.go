@@ -636,6 +636,46 @@ func (s *Server) handleActivityTrack(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"coordinates": coords})
 }
 
+func (s *Server) handleChartNight(w http.ResponseWriter, r *http.Request) {
+	dateStr := r.PathValue("date")
+	nd, err := s.loadNightData(r.Context(), dateStr)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	opt := map[string]any{
+		"tooltip":     map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
+		"axisPointer": map[string]any{"link": []map[string]any{{"xAxisIndex": "all"}}},
+		"dataZoom": []map[string]any{
+			{"type": "inside", "xAxisIndex": []int{0, 1, 2}},
+			{"type": "slider", "xAxisIndex": []int{0, 1, 2}, "height": 18, "bottom": 6},
+		},
+		"grid": []map[string]any{
+			{"left": 48, "right": 20, "top": 24, "height": "26%"},
+			{"left": 48, "right": 20, "top": "39%", "height": "24%"},
+			{"left": 48, "right": 20, "top": "70%", "height": "19%"},
+		},
+		"xAxis": []map[string]any{
+			{"type": "time", "gridIndex": 0, "axisLabel": map[string]any{"show": false}},
+			{"type": "time", "gridIndex": 1, "axisLabel": map[string]any{"show": false}},
+			{"type": "time", "gridIndex": 2},
+		},
+		"yAxis": []map[string]any{
+			{"type": "value", "gridIndex": 0, "name": "HR bpm", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+			{"type": "value", "gridIndex": 1, "name": "HRV ms", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+			{"type": "value", "gridIndex": 2, "name": "Move / Stress", "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+		},
+		"series": []map[string]any{
+			{"name": "2-min HR (bpm)", "type": "line", "xAxisIndex": 0, "yAxisIndex": 0, "data": nd.HRPoints, "symbol": "none", "lineStyle": map[string]any{"width": 1.8, "color": "#fb7185"}},
+			{"name": "5-min HRV (ms)", "type": "line", "xAxisIndex": 1, "yAxisIndex": 1, "data": nd.HRVPoints, "smooth": true, "symbol": "circle", "symbolSize": 4, "itemStyle": map[string]any{"color": "#34d399"}, "lineStyle": map[string]any{"width": 2, "color": "#34d399"}},
+			{"name": "Movement", "type": "bar", "xAxisIndex": 2, "yAxisIndex": 2, "data": nd.MovementPoints, "itemStyle": map[string]any{"color": "#818cf8"}},
+			{"name": "Sleep Stress", "type": "line", "xAxisIndex": 2, "yAxisIndex": 2, "data": nd.StressPoints, "symbol": "none", "lineStyle": map[string]any{"width": 1.5, "color": "#fbbf24"}},
+		},
+	}
+	writeJSON(w, http.StatusOK, opt)
+}
+
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
 func round3(v float64) float64 { return math.Round(v*1000) / 1000 }

@@ -244,7 +244,64 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rangeKey, _, fromDate := s.resolveRange(w, r)
 	sleeps, _ := s.store.ListDailySleep(ctx, fromDate, "")
+	hrvs, _ := s.store.ListDailyHRV(ctx, fromDate, "")
+	sums, _ := s.store.ListDailySummaries(ctx, fromDate, "")
+	rawSet, _ := s.store.ListIntradaySleepDates(ctx)
 	slp := analytics.BuildSleepSummary(sleeps)
+
+	hrvByDate := make(map[string]float64, len(hrvs))
+	for _, h := range hrvs {
+		hrvByDate[h.CalendarDate] = h.LastNightAvg
+	}
+	rhrByDate := make(map[string]int, len(sums))
+	for _, sm := range sums {
+		rhrByDate[sm.CalendarDate] = sm.RestingHR
+	}
+
+	type nightRow struct {
+		Date        string
+		DurationFmt string
+		AwakeFmt    string
+		StressFmt   string
+		RestText    string
+		RestBadge   string
+		HRVFmt      string
+		RHRFmt      string
+		HasRaw      bool
+	}
+	var recent []nightRow
+	for i := len(sleeps) - 1; i >= 0 && len(recent) < 45; i-- {
+		row := sleeps[i]
+		meta := parseSleepRawMeta(row.RawJSON)
+		awakeStr := fmt.Sprintf("%dm", row.AwakeSeconds/60)
+		if meta.AwakeCount > 0 {
+			awakeStr = fmt.Sprintf("%dm (%dx)", row.AwakeSeconds/60, meta.AwakeCount)
+		}
+		stressStr := "—"
+		if meta.SleepStress > 0 {
+			stressStr = fmt.Sprintf("%.0f", meta.SleepStress)
+		}
+		restText, restBadge := restlessnessBadge(meta.Restlessness)
+		hrvStr := "—"
+		if v := hrvByDate[row.CalendarDate]; v > 0 {
+			hrvStr = fmt.Sprintf("%.0f ms", v)
+		}
+		rhrStr := "—"
+		if v := rhrByDate[row.CalendarDate]; v > 0 {
+			rhrStr = fmt.Sprintf("%d bpm", v)
+		}
+		recent = append(recent, nightRow{
+			Date:        row.CalendarDate,
+			DurationFmt: formatDur(float64(row.SleepSeconds)),
+			AwakeFmt:    awakeStr,
+			StressFmt:   stressStr,
+			RestText:    restText,
+			RestBadge:   restBadge,
+			HRVFmt:      hrvStr,
+			RHRFmt:      rhrStr,
+			HasRaw:      rawSet[row.CalendarDate],
+		})
+	}
 
 	type sleepView struct {
 		baseLayout
@@ -257,6 +314,7 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 		SocialJetlag  string
 		MedianHours   string
 		AvgEfficiency string
+		RecentNights  []nightRow
 	}
 
 	s.renderPage(w, "sleep.html", sleepView{
@@ -270,6 +328,109 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 		SocialJetlag:  fmt.Sprintf("%+.0f", slp.SocialJetlagMin),
 		MedianHours:   fmt.Sprintf("%.2f", slp.MedianHours),
 		AvgEfficiency: fmt.Sprintf("%.1f", slp.AvgEfficiencyPct),
+		RecentNights:  recent,
+	})
+}
+
+func restlessnessBadge(qual string) (text, badge string) {
+	switch qual {
+	case "POOR":
+		return "POOR", "badge-alert"
+	case "FAIR":
+		return "FAIR", "badge-warn"
+	case "GOOD", "EXCELLENT":
+		return qual, "badge-good"
+	default:
+		return "—", "badge-muted"
+	}
+}
+
+func (s *Server) handleSleepNight(w http.ResponseWriter, r *http.Request) {
+	dateStr := r.PathValue("date")
+	nd, err := s.loadNightData(r.Context(), dateStr)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	winFmt := "Window unavailable"
+	if nd.Summary.SleepStartLocalMS > 0 && nd.Summary.SleepEndLocalMS > 0 {
+		winFmt = fmt.Sprintf("%s → %s",
+			time.UnixMilli(nd.Summary.SleepStartLocalMS).UTC().Format("15:04"),
+			time.UnixMilli(nd.Summary.SleepEndLocalMS).UTC().Format("15:04"))
+	}
+	eff := "—"
+	if denom := nd.Summary.SleepSeconds + nd.Summary.AwakeSeconds; denom > 0 {
+		eff = fmt.Sprintf("%.1f", float64(nd.Summary.SleepSeconds)/float64(denom)*100)
+	}
+	restText, restBadge := restlessnessBadge(nd.Meta.Restlessness)
+	hrMin, hrMed, hrMax := "—", "—", "—"
+	if nd.HRMed > 0 {
+		hrMin = fmt.Sprintf("%.0f", nd.HRMin)
+		hrMed = fmt.Sprintf("%.0f", nd.HRMed)
+		hrMax = fmt.Sprintf("%.0f", nd.HRMax)
+	}
+	hrvMed, hrv1, hrv2 := "—", "—", "—"
+	if nd.HRVMed > 0 {
+		hrvMed = fmt.Sprintf("%.0f", nd.HRVMed)
+		hrv1 = fmt.Sprintf("%.0f ms", nd.HRVFirstHalf)
+		hrv2 = fmt.Sprintf("%.0f ms", nd.HRVSecHalf)
+	}
+	slpStress := "—"
+	if nd.Meta.SleepStress > 0 {
+		slpStress = fmt.Sprintf("%.0f", nd.Meta.SleepStress)
+	}
+	respFmt := "—"
+	if nd.Summary.AvgRespiration > 0 {
+		respFmt = fmt.Sprintf("%.1f", nd.Summary.AvgRespiration)
+	}
+
+	type nightView struct {
+		baseLayout
+		Date           string
+		PrevDate       string
+		NextDate       string
+		HasRaw         bool
+		Notice         string
+		SleepWindowFmt string
+		DurationFmt    string
+		AwakeMinFmt    string
+		AwakeCount     int
+		EfficiencyFmt  string
+		RestBadgeText  string
+		RestBadgeClass string
+		HRMinFmt       string
+		HRMedFmt       string
+		HRMaxFmt       string
+		HRVMedFmt      string
+		HRV1Fmt        string
+		HRV2Fmt        string
+		SleepStressFmt string
+		RespFmt        string
+	}
+
+	s.renderPage(w, "sleep_night.html", nightView{
+		baseLayout:     s.baseData(r, "Night "+dateStr, "sleep"),
+		Date:           nd.Date,
+		PrevDate:       nd.PrevDate,
+		NextDate:       nd.NextDate,
+		HasRaw:         nd.HasRaw,
+		Notice:         r.URL.Query().Get("err"),
+		SleepWindowFmt: winFmt,
+		DurationFmt:    formatDur(float64(nd.Summary.SleepSeconds)),
+		AwakeMinFmt:    fmt.Sprintf("%dm", nd.Summary.AwakeSeconds/60),
+		AwakeCount:     nd.Meta.AwakeCount,
+		EfficiencyFmt:  eff,
+		RestBadgeText:  restText,
+		RestBadgeClass: restBadge,
+		HRMinFmt:       hrMin,
+		HRMedFmt:       hrMed,
+		HRMaxFmt:       hrMax,
+		HRVMedFmt:      hrvMed,
+		HRV1Fmt:        hrv1,
+		HRV2Fmt:        hrv2,
+		SleepStressFmt: slpStress,
+		RespFmt:        respFmt,
 	})
 }
 

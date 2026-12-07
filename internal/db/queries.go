@@ -125,14 +125,17 @@ type SyncCursor struct {
 
 // CoverageStats summarizes stored row counts and date spans.
 type CoverageStats struct {
-	SummaryDays  int
-	HRVDays      int
-	SleepDays    int
-	Activities   int
-	FITStreams   int
-	WeightDays   int
-	EarliestDate string
-	LatestDate   string
+	SummaryDays       int
+	HRVDays           int
+	SleepDays         int
+	Activities        int
+	FITStreams        int
+	WeightDays        int
+	IntradayHRDays    int
+	IntradayHRVDays   int
+	IntradaySleepDays int
+	EarliestDate      string
+	LatestDate        string
 }
 
 // GetAuthState returns the configured single-user auth state, or sql.ErrNoRows if uninitialized.
@@ -231,7 +234,8 @@ func (s *Store) ResetAllData(ctx context.Context) error {
 	tables := []string{
 		"sessions", "auth_state", "sync_cursors", "activity_streams",
 		"activities", "daily_summaries", "daily_hrv", "daily_sleep",
-		"daily_weight", "user_biometrics",
+		"daily_weight", "daily_intraday_hr", "daily_intraday_hrv",
+		"daily_intraday_sleep", "user_biometrics",
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -774,6 +778,9 @@ func (s *Store) GetCoverageStats(ctx context.Context) (CoverageStats, error) {
 		{"SELECT COUNT(*) FROM activities", &cs.Activities},
 		{"SELECT COUNT(*) FROM activity_streams", &cs.FITStreams},
 		{"SELECT COUNT(*) FROM daily_weight", &cs.WeightDays},
+		{"SELECT COUNT(*) FROM daily_intraday_hr WHERE raw_json != '{}'", &cs.IntradayHRDays},
+		{"SELECT COUNT(*) FROM daily_intraday_hrv WHERE raw_json != '{}'", &cs.IntradayHRVDays},
+		{"SELECT COUNT(*) FROM daily_intraday_sleep WHERE raw_json != '{}'", &cs.IntradaySleepDays},
 	}
 	for _, q := range queries {
 		if err := s.db.QueryRowContext(ctx, q.sql).Scan(q.dst); err != nil {
@@ -784,4 +791,133 @@ func (s *Store) GetCoverageStats(ctx context.Context) (CoverageStats, error) {
 		SELECT COALESCE(MIN(calendar_date), ''), COALESCE(MAX(calendar_date), '')
 		FROM daily_summaries`).Scan(&cs.EarliestDate, &cs.LatestDate)
 	return cs, nil
+}
+
+// UpsertIntradayHR saves raw continuous daily heart rate JSON and computed avg_hr.
+func (s *Store) UpsertIntradayHR(ctx context.Context, date string, avgHR float64, rawJSON string) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO daily_intraday_hr (calendar_date, avg_hr, raw_json, fetched_at)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(calendar_date) DO UPDATE SET
+			avg_hr = excluded.avg_hr,
+			raw_json = excluded.raw_json,
+			fetched_at = excluded.fetched_at`,
+		date, avgHR, rawJSON, time.Now().Unix())
+	return err
+}
+
+// UpsertIntradayHRV saves raw 5-minute overnight HRV JSON for a calendar date.
+func (s *Store) UpsertIntradayHRV(ctx context.Context, date, rawJSON string) error {
+	return s.upsertIntradayTable(ctx, "daily_intraday_hrv", date, rawJSON)
+}
+
+// UpsertIntradaySleep saves raw minute-level daily sleep JSON for a calendar date.
+func (s *Store) UpsertIntradaySleep(ctx context.Context, date, rawJSON string) error {
+	return s.upsertIntradayTable(ctx, "daily_intraday_sleep", date, rawJSON)
+}
+
+func (s *Store) upsertIntradayTable(ctx context.Context, table, date, rawJSON string) error {
+	_, err := s.db.ExecContext(ctx, fmt.Sprintf(`
+		INSERT INTO %s (calendar_date, raw_json, fetched_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(calendar_date) DO UPDATE SET
+			raw_json = excluded.raw_json,
+			fetched_at = excluded.fetched_at`, table),
+		date, rawJSON, time.Now().Unix())
+	return err
+}
+
+// GetIntradayHR returns raw continuous HR JSON for date, or sql.ErrNoRows if not fetched.
+func (s *Store) GetIntradayHR(ctx context.Context, date string) (string, error) {
+	return s.getIntradayTable(ctx, "daily_intraday_hr", date)
+}
+
+// GetIntradayHRV returns raw 5-min HRV JSON for date, or sql.ErrNoRows if not fetched.
+func (s *Store) GetIntradayHRV(ctx context.Context, date string) (string, error) {
+	return s.getIntradayTable(ctx, "daily_intraday_hrv", date)
+}
+
+// GetIntradaySleep returns raw detailed sleep JSON for date, or sql.ErrNoRows if not fetched.
+func (s *Store) GetIntradaySleep(ctx context.Context, date string) (string, error) {
+	return s.getIntradayTable(ctx, "daily_intraday_sleep", date)
+}
+
+func (s *Store) getIntradayTable(ctx context.Context, table, date string) (string, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT raw_json FROM %s WHERE calendar_date = ?`, table), date).Scan(&raw)
+	return raw, err
+}
+
+// ListDatesMissingIntradayHR returns summary dates in [from, to] not yet in daily_intraday_hr, newest first.
+func (s *Store) ListDatesMissingIntradayHR(ctx context.Context, from, to string) ([]string, error) {
+	return s.listMissingIntraday(ctx, "daily_summaries", "daily_intraday_hr", from, to)
+}
+
+// ListDatesMissingIntradayHRV returns HRV dates in [from, to] not yet in daily_intraday_hrv, newest first.
+func (s *Store) ListDatesMissingIntradayHRV(ctx context.Context, from, to string) ([]string, error) {
+	return s.listMissingIntraday(ctx, "daily_hrv", "daily_intraday_hrv", from, to)
+}
+
+// ListDatesMissingIntradaySleep returns sleep dates in [from, to] not yet in daily_intraday_sleep, newest first.
+func (s *Store) ListDatesMissingIntradaySleep(ctx context.Context, from, to string) ([]string, error) {
+	return s.listMissingIntraday(ctx, "daily_sleep", "daily_intraday_sleep", from, to)
+}
+
+func (s *Store) listMissingIntraday(ctx context.Context, srcTable, dstTable, from, to string) ([]string, error) {
+	q := fmt.Sprintf(`
+		SELECT s.calendar_date FROM %s s
+		LEFT JOIN %s d ON d.calendar_date = s.calendar_date
+		WHERE d.calendar_date IS NULL
+		  AND (? = '' OR s.calendar_date >= ?) AND (? = '' OR s.calendar_date <= ?)
+		ORDER BY s.calendar_date DESC`, srcTable, dstTable)
+	rows, err := s.db.QueryContext(ctx, q, from, from, to, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// ListIntradaySleepDates returns a set of dates that have non-empty raw intraday sleep data.
+func (s *Store) ListIntradaySleepDates(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT calendar_date FROM daily_intraday_sleep WHERE raw_json != '{}'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]bool)
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		out[d] = true
+	}
+	return out, rows.Err()
+}
+
+// ListActivitiesMissingFIT returns activity IDs without parsed FIT telemetry, newest first.
+func (s *Store) ListActivitiesMissingFIT(ctx context.Context) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT activity_id FROM activities WHERE fit_fetched = 0 ORDER BY start_time_local DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

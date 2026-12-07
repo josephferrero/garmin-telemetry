@@ -1,0 +1,62 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <p style="margin:0 0 4px"><a href="/sleep" hx-boost="true">&larr; Back to Sleep</a></p>
+    <h1 class="page-title">Overnight Inspector &mdash; {{.Date}}</h1>
+    <p class="page-sub mono">{{.SleepWindowFmt}} &middot; {{.DurationFmt}} sleep &middot; {{.AwakeMinFmt}} awake ({{.AwakeCount}}x)</p>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <a href="/sleep/{{.PrevDate}}" hx-boost="true" class="btn btn-sm">&larr; {{.PrevDate}}</a>
+    <a href="/sleep/{{.NextDate}}" hx-boost="true" class="btn btn-sm">{{.NextDate}} &rarr;</a>
+    {{if not .DemoMode}}
+    <form method="post" action="/sleep/{{.Date}}/fetch" style="margin:0">
+      <button type="submit" class="btn btn-primary btn-sm">{{if .HasRaw}}Refresh Raw Night{{else}}Fetch Raw Night Data{{end}}</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+
+{{if .Notice}}
+<div class="err-box">{{.Notice}}</div>
+{{end}}
+
+<div class="grid-4">
+  <div class="card">
+    <div class="card-head"><span class="card-title">Overnight HR (2-min)</span></div>
+    <div class="kpi-val">{{.HRMedFmt}} <span style="font-size:13px;color:var(--muted)">bpm</span></div>
+    <div class="kpi-sub">Min: {{.HRMinFmt}} &middot; Max: {{.HRMaxFmt}} bpm</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Overnight HRV (5-min)</span></div>
+    <div class="kpi-val">{{.HRVMedFmt}} <span style="font-size:13px;color:var(--muted)">ms</span></div>
+    <div class="kpi-sub">1st half: {{.HRV1Fmt}} &rarr; 2nd half: {{.HRV2Fmt}}</div>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <span class="card-title">Awake &amp; Restlessness</span>
+      <span class="badge {{.RestBadgeClass}}">{{.RestBadgeText}}</span>
+    </div>
+    <div class="kpi-val">{{.AwakeMinFmt}}</div>
+    <div class="kpi-sub">{{.AwakeCount}} awakenings &middot; {{.EfficiencyFmt}}% eff</div>
+  </div>
+  <div class="card">
+    <div class="card-head"><span class="card-title">Sleep Stress &amp; Resp</span></div>
+    <div class="kpi-val">{{.SleepStressFmt}}</div>
+    <div class="kpi-sub">Respiration: {{.RespFmt}} brpm</div>
+  </div>
+</div>
+
+{{if .HasRaw}}
+<div class="card">
+  <div class="card-head">
+    <h2 class="card-title">Raw Overnight Telemetry (2-min HR &middot; 5-min HRV &middot; Movement &amp; Stress)</h2>
+    <span class="card-meta">Local wall-clock time</span>
+  </div>
+  <div class="chart-tall" data-chart-url="/api/charts/night/{{.Date}}"></div>
+</div>
+{{else}}
+<div class="card">
+  <p style="margin:0;color:var(--muted)">Raw intraday HR, 5-min HRV, and movement streams have not been fetched for {{.Date}} yet. Click <strong>Fetch Raw Night Data</strong> above (or run <strong>Pull All Raw Intraday &amp; FIT</strong> in Settings).</p>
+</div>
+{{end}}
+{{end}}

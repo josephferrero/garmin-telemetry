@@ -114,3 +114,22 @@ CREATE TABLE IF NOT EXISTS user_biometrics (
     hr_zones_json       TEXT NOT NULL DEFAULT '[]',
     updated_at          INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS daily_intraday_hr (
+    calendar_date TEXT PRIMARY KEY,
+    avg_hr        REAL NOT NULL DEFAULT 0,
+    raw_json      TEXT NOT NULL,
+    fetched_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_intraday_hrv (
+    calendar_date TEXT PRIMARY KEY,
+    raw_json      TEXT NOT NULL,
+    fetched_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_intraday_sleep (
+    calendar_date TEXT PRIMARY KEY,
+    raw_json      TEXT NOT NULL,
+    fetched_at    INTEGER NOT NULL
+);

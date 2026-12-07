@@ -38,6 +38,15 @@
         </select>
         <button type="submit" class="btn">Backfill Avg HR</button>
       </form>
+      <form hx-post="/sync/raw" hx-target="#sync-status" hx-swap="innerHTML" style="display:flex;gap:6px">
+        <select name="days">
+          <option value="30" selected>Raw Intraday + FIT (30d)</option>
+          <option value="90">Raw Intraday + FIT (90d)</option>
+          <option value="180">Raw Intraday + FIT (180d)</option>
+          <option value="0">Raw Intraday + FIT (All Synced)</option>
+        </select>
+        <button type="submit" class="btn">Pull All Raw</button>
+      </form>
     </div>
     {{else}}
     <p style="color:var(--muted);margin-top:0">Running with synthetic 180-day demo data. Reset database below to connect your real Garmin Personal API Key.</p>
@@ -57,9 +66,9 @@
     <table>
       <tbody>
         <tr><td>Date Span</td><td class="mono">{{.Coverage.EarliestDate}} &rarr; {{.Coverage.LatestDate}}</td></tr>
-        <tr><td>Daily Summaries</td><td class="mono">{{.Coverage.SummaryDays}} days</td></tr>
-        <tr><td>Overnight HRV</td><td class="mono">{{.Coverage.HRVDays}} nights</td></tr>
-        <tr><td>Sleep Sessions</td><td class="mono">{{.Coverage.SleepDays}} nights</td></tr>
+        <tr><td>Daily Summaries</td><td class="mono">{{.Coverage.SummaryDays}} days ({{.Coverage.IntradayHRDays}} raw 2-min HR)</td></tr>
+        <tr><td>Overnight HRV</td><td class="mono">{{.Coverage.HRVDays}} nights ({{.Coverage.IntradayHRVDays}} raw 5-min HRV)</td></tr>
+        <tr><td>Sleep Sessions</td><td class="mono">{{.Coverage.SleepDays}} nights ({{.Coverage.IntradaySleepDays}} raw epochs)</td></tr>
         <tr><td>Activities</td><td class="mono">{{.Coverage.Activities}} ({{.Coverage.FITStreams}} FIT parsed)</td></tr>
         <tr><td>Weight Logs</td><td class="mono">{{.Coverage.WeightDays}} entries</td></tr>
       </tbody>

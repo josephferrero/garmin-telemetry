@@ -88,4 +88,31 @@ func TestMigrationsAndIdempotentUpserts(t *testing.T) {
 	if err != nil || len(missing) != 1 || missing[0] != "2026-12-02" {
 		t.Fatalf("unexpected missing avg_hr dates: %v err=%v", missing, err)
 	}
+
+	// Intraday raw tables & missing-date queries.
+	if err := store.UpsertIntradayHR(ctx, "2026-12-01", 67.4, `{"heartRateValues":[]}`); err != nil {
+		t.Fatalf("UpsertIntradayHR: %v", err)
+	}
+	if err := store.UpsertIntradayHRV(ctx, "2026-12-01", `{"hrvReadings":[]}`); err != nil {
+		t.Fatalf("UpsertIntradayHRV: %v", err)
+	}
+	if err := store.UpsertIntradaySleep(ctx, "2026-12-01", `{"sleepMovement":[]}`); err != nil {
+		t.Fatalf("UpsertIntradaySleep: %v", err)
+	}
+	rawHR, err := store.GetIntradayHR(ctx, "2026-12-01")
+	if err != nil || rawHR == "" {
+		t.Fatalf("GetIntradayHR: %q err=%v", rawHR, err)
+	}
+	missHR, err := store.ListDatesMissingIntradayHR(ctx, "", "")
+	if err != nil || len(missHR) != 1 || missHR[0] != "2026-12-02" {
+		t.Fatalf("ListDatesMissingIntradayHR: %v err=%v", missHR, err)
+	}
+	missFIT, err := store.ListActivitiesMissingFIT(ctx)
+	if err != nil || len(missFIT) != 0 {
+		t.Fatalf("ListActivitiesMissingFIT: %v err=%v", missFIT, err)
+	}
+	cov, err := store.GetCoverageStats(ctx)
+	if err != nil || cov.IntradayHRDays != 1 || cov.IntradayHRVDays != 1 || cov.IntradaySleepDays != 1 {
+		t.Fatalf("CoverageStats intraday counts: %+v err=%v", cov, err)
+	}
 }

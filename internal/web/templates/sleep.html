@@ -58,4 +58,46 @@
     <div class="chart-box" data-chart-url="/api/charts/sleep-scatter?range={{.Range}}"></div>
   </div>
 </div>
+
+<div class="card">
+  <div class="card-head">
+    <h2 class="card-title">Recent Nights ({{len .RecentNights}})</h2>
+    <span class="card-meta">Click any night to inspect 2-min HR, 5-min HRV &amp; movement</span>
+  </div>
+  <div style="overflow-x:auto">
+    <table>
+      <thead>
+        <tr>
+          <th>Wake Date</th>
+          <th>Duration</th>
+          <th>Awake</th>
+          <th>Sleep Stress</th>
+          <th>Restlessness</th>
+          <th>HRV</th>
+          <th>RHR</th>
+          <th>Raw</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .RecentNights}}
+        <tr>
+          <td class="mono"><a href="/sleep/{{.Date}}" hx-boost="true"><strong>{{.Date}}</strong></a></td>
+          <td class="mono">{{.DurationFmt}}</td>
+          <td class="mono">{{.AwakeFmt}}</td>
+          <td class="mono">{{.StressFmt}}</td>
+          <td><span class="badge {{.RestBadge}}">{{.RestText}}</span></td>
+          <td class="mono">{{.HRVFmt}}</td>
+          <td class="mono">{{.RHRFmt}}</td>
+          <td>
+            {{if .HasRaw}}<span class="badge badge-good">RAW</span>
+            {{else}}<span class="badge badge-muted">SUMMARY</span>{{end}}
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="8" style="color:var(--muted)">No sleep nights recorded in this range.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
 {{end}}
