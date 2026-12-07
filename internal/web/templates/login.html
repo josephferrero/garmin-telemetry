@@ -6,19 +6,23 @@
   <title>Sign In — Garmin Telemetry</title>
   <link rel="stylesheet" href="/static/app.css">
   <script>
-    const t = localStorage.getItem("telemetry-theme");
-    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    try {
+      const t = localStorage.getItem("telemetry-theme");
+      if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    } catch {}
   </script>
 </head>
 <body>
   <div class="login-wrap">
     <div class="login-card">
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
-        <span class="brand-dot"></span>
-        <h1 style="margin:0;font-size:17px;letter-spacing:0.02em">GARMIN TELEMETRY</h1>
+      <div class="brand" style="margin-bottom:8px">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--emerald);flex-shrink:0">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+        </svg>
+        <span>GARMIN TELEMETRY</span>
       </div>
-      <p style="margin:0 0 18px;color:var(--muted);font-size:13px">
-        Self-hosted autonomic &amp; recovery analytics backed by your Garmin Connect Personal API key.
+      <p class="page-sub" style="margin:0 0 18px">
+        Private, self-hosted recovery and training analytics backed by your encrypted Garmin Connect Personal API key.
       </p>
 
       {{if .Error}}
@@ -31,7 +35,7 @@
           <input id="api_key" name="api_key" type="password" required autocomplete="current-password" placeholder="Paste key from Garmin Connect Web → Account Settings">
         </div>
         <div class="field">
-          <label for="region">Region</label>
+          <label for="region">Account Region</label>
           <select id="region" name="region">
             <option value="global" {{if ne .Region "cn"}}selected{{end}}>Global (personal.connectapi.garmin.com)</option>
             <option value="cn" {{if eq .Region "cn"}}selected{{end}}>China (personal.connectapi.garmin.cn)</option>
@@ -44,8 +48,11 @@
 
       {{if not .HasRealAuth}}
       <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
+        <p class="page-sub" style="margin:0 0 10px;font-size:12px">
+          Want to preview the charts and insights first? Load a built-in 180-day sample dataset.
+        </p>
         <form method="post" action="/demo">
-          <button type="submit" class="btn" style="width:100%">Explore with 180-Day Demo Dataset</button>
+          <button type="submit" class="btn" style="width:100%">Explore 180-Day Demo Dataset</button>
         </form>
       </div>
       {{end}}

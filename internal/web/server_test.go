@@ -135,36 +135,95 @@ func TestAuthGuardCookiesCSRFAndDemoFlow(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s = %d", path, rec.Code)
 		}
+		body := rec.Body.String()
+		switch path {
+		case "/":
+			for _, want := range []string{"Daily Recovery Brief", "brief-card", "What Your Data Is Telling You", "insight-card", "/api/charts/weekly-rhythm"} {
+				if !strings.Contains(body, want) {
+					t.Fatalf("GET / missing %q", want)
+				}
+			}
+		case "/sleep":
+			if !strings.Contains(body, "/api/charts/overnight-recovery") {
+				t.Fatalf("GET /sleep missing /api/charts/overnight-recovery")
+			}
+		case "/correlations":
+			if !strings.Contains(body, "/api/charts/chronic-lag") {
+				t.Fatalf("GET /correlations missing /api/charts/chronic-lag")
+			}
+		case "/activities":
+			if !strings.Contains(body, "/api/charts/sport-recovery") {
+				t.Fatalf("GET /activities missing /api/charts/sport-recovery")
+			}
+		}
 	}
 
-	// 7. Verify all chart JSON endpoints & GPS track return valid JSON.
-	charts := []string{
-		"/api/charts/autonomic?range=90",
-		"/api/charts/heart-rate?range=90",
-		"/api/charts/quadrant",
-		"/api/charts/sleep-ribbon?range=90",
-		"/api/charts/sleep-stages?range=90",
-		"/api/charts/sleep-scatter?range=90",
-		"/api/charts/night/" + nightDate,
-		"/api/charts/corr-heatmap?outcome=hrv_z",
-		"/api/charts/corr-scatter?driver=trimp&outcome=hrv_z&lag=1",
-		"/api/charts/activity-calendar?sport=all",
-		"/api/charts/weekly-zones?sport=all",
-		fmt.Sprintf("/api/charts/activity-telemetry/%d", hikeID),
-		fmt.Sprintf("/api/activities/%d/track", hikeID),
+	// 7. Verify all chart JSON endpoints & GPS track return valid JSON and expected _chartType.
+	charts := []struct {
+		path      string
+		chartType string
+	}{
+		{"/api/charts/autonomic?range=90", "autonomic"},
+		{"/api/charts/heart-rate?range=90", "heart-rate"},
+		{"/api/charts/quadrant", "quadrant"},
+		{"/api/charts/sleep-ribbon?range=90", "sleep-ribbon"},
+		{"/api/charts/sleep-stages?range=90", "sleep-stages"},
+		{"/api/charts/sleep-scatter?range=90", "sleep-scatter"},
+		{"/api/charts/overnight-recovery?range=90", "overnight-recovery"},
+		{"/api/charts/weekly-rhythm", "weekly-rhythm"},
+		{"/api/charts/sport-recovery", "sport-recovery"},
+		{"/api/charts/chronic-lag", "chronic-lag"},
+		{"/api/charts/night/" + nightDate, "night"},
+		{"/api/charts/corr-heatmap?outcome=hrv_z", "corr-heatmap"},
+		{"/api/charts/corr-scatter?driver=trimp&outcome=hrv_z&lag=1", "corr-scatter"},
+		{"/api/charts/activity-calendar?sport=all", "activity-calendar"},
+		{"/api/charts/weekly-zones?sport=all", "weekly-zones"},
+		{fmt.Sprintf("/api/charts/activity-telemetry/%d", hikeID), "activity-telemetry"},
+		{fmt.Sprintf("/api/activities/%d/track", hikeID), ""},
 	}
-	for _, path := range charts {
-		req = httptest.NewRequest(http.MethodGet, path, nil)
+	for _, tc := range charts {
+		req = httptest.NewRequest(http.MethodGet, tc.path, nil)
 		req.AddCookie(c)
 		rec = httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET %s = %d", path, rec.Code)
+			t.Fatalf("GET %s = %d", tc.path, rec.Code)
 		}
 		var js map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &js); err != nil {
-			t.Fatalf("GET %s invalid JSON: %v", path, err)
+			t.Fatalf("GET %s invalid JSON: %v", tc.path, err)
 		}
+		if tc.chartType != "" {
+			if got, _ := js["_chartType"].(string); got != tc.chartType {
+				t.Fatalf("GET %s _chartType = %q, want %q", tc.path, got, tc.chartType)
+			}
+		}
+		switch tc.chartType {
+		case "overnight-recovery":
+			meta, _ := js["_meta"].(map[string]any)
+			if meta == nil || meta["nadirBPM"] == nil {
+				t.Fatalf("GET %s missing _meta.nadirBPM", tc.path)
+			}
+		case "corr-heatmap":
+			meta, _ := js["_meta"].(map[string]any)
+			if meta == nil || meta["outcomeLabel"] == "" {
+				t.Fatalf("GET %s missing _meta.outcomeLabel", tc.path)
+			}
+		case "corr-scatter":
+			meta, _ := js["_meta"].(map[string]any)
+			if meta == nil || meta["driverLabel"] == "" || meta["outcomeLabel"] == "" {
+				t.Fatalf("GET %s missing _meta driverLabel/outcomeLabel", tc.path)
+			}
+		}
+	}
+
+	// Hit overnight-recovery a second time to exercise the cached OvernightSummary path.
+	req = httptest.NewRequest(http.MethodGet, "/api/charts/overnight-recovery?range=30", nil)
+	req.AddCookie(c)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/charts/overnight-recovery?range=30 = %d", rec.Code)
 	}
 
 	// 8. Verify selected time range persists in cookie across refreshes and page switches.

@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/josephferrero/garmin-telemetry/internal/db"
 )
@@ -78,15 +79,52 @@ func MatchesSportFilter(activityType, filter string) bool {
 	switch f {
 	case "strength":
 		return strings.Contains(t, "strength") || strings.Contains(t, "weight") || strings.Contains(t, "fitness_equipment")
+	case "cycling":
+		return strings.Contains(t, "cycl") || strings.Contains(t, "bik") || strings.Contains(t, "mtb") || strings.Contains(t, "gravel")
+	case "running":
+		return strings.Contains(t, "run") || strings.Contains(t, "jog") || strings.Contains(t, "treadmill")
 	case "hiking":
-		return strings.Contains(t, "hik") || strings.Contains(t, "mount") || strings.Contains(t, "trail")
+		return !MatchesSportFilter(t, "cycling") && !MatchesSportFilter(t, "running") &&
+			(strings.Contains(t, "hik") || strings.Contains(t, "mount") || strings.Contains(t, "trail"))
 	case "walking":
 		return strings.Contains(t, "walk")
 	case "other":
-		return !MatchesSportFilter(t, "strength") && !MatchesSportFilter(t, "hiking") && !MatchesSportFilter(t, "walking")
+		return !MatchesSportFilter(t, "strength") && !MatchesSportFilter(t, "hiking") &&
+			!MatchesSportFilter(t, "walking") && !MatchesSportFilter(t, "cycling") && !MatchesSportFilter(t, "running")
 	default:
 		return strings.Contains(t, f)
 	}
+}
+
+// SportCategory maps a raw Garmin activity_type key to a clean human-readable label.
+func SportCategory(activityType string) string {
+	t := strings.ToLower(strings.TrimSpace(activityType))
+	switch {
+	case strings.Contains(t, "mountain_bik") || strings.Contains(t, "mtb"):
+		return "Mountain Biking"
+	case strings.Contains(t, "cycl") || strings.Contains(t, "bik") || strings.Contains(t, "gravel"):
+		return "Cycling"
+	case strings.Contains(t, "run") || strings.Contains(t, "jog") || strings.Contains(t, "treadmill"):
+		return "Running"
+	case strings.Contains(t, "hik") || strings.Contains(t, "mount") || strings.Contains(t, "trail"):
+		return "Hiking"
+	case strings.Contains(t, "strength") || strings.Contains(t, "weight") || strings.Contains(t, "fitness_equipment"):
+		return "Strength"
+	case strings.Contains(t, "walk"):
+		return "Walking"
+	case strings.Contains(t, "indoor_cardio") || strings.Contains(t, "elliptical") || strings.Contains(t, "rowing") || strings.Contains(t, "stair"):
+		return "Indoor Cardio"
+	}
+	words := strings.Fields(strings.ReplaceAll(t, "_", " "))
+	if len(words) == 0 {
+		return "Other"
+	}
+	for i, w := range words {
+		r := []rune(w)
+		r[0] = unicode.ToUpper(r[0])
+		words[i] = string(r)
+	}
+	return strings.Join(words, " ")
 }
 
 // BuildLoadSummary computes daily TRIMP, ACWR, and weekly rollups across summaries and activities.

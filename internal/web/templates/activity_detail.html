@@ -3,7 +3,7 @@
   <div>
     <p style="margin:0 0 4px"><a href="/activities" hx-boost="true">&larr; Back to Activities</a></p>
     <h1 class="page-title">{{.Activity.ActivityName}}</h1>
-    <p class="page-sub mono">{{.Activity.StartTimeLocal}} &middot; {{.Activity.ActivityType}}</p>
+    <p class="page-sub mono">{{.Activity.StartTimeLocal}} &middot; {{.Category}}</p>
   </div>
   {{if and (not .Activity.FITFetched) (not .DemoMode)}}
   <form method="post" action="/activities/{{.Activity.ActivityID}}/fetch-fit">
@@ -17,25 +17,52 @@
 {{end}}
 
 <div class="grid-4">
-  <div class="card">
-    <div class="card-head"><span class="card-title">Duration</span></div>
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Duration &amp; Load</span></div>
     <div class="kpi-val">{{.DurationFmt}}</div>
-    <div class="kpi-sub">TRIMP load: {{.TRIMPFmt}}</div>
+    <div class="kpi-sub">TRIMP training load: {{.TRIMPFmt}}</div>
   </div>
-  <div class="card">
+  <div class="card kpi-card">
     <div class="card-head"><span class="card-title">Heart Rate</span></div>
-    <div class="kpi-val">{{.AvgHRFmt}} <span style="font-size:13px;color:var(--muted)">avg</span></div>
-    <div class="kpi-sub">Max: {{.MaxHRFmt}} bpm &middot; 1m drop: {{.HRRecFmt}}</div>
+    <div class="kpi-val">{{.AvgHRFmt}} <span class="kpi-unit">avg</span></div>
+    <div class="kpi-sub">Peak: {{.MaxHRFmt}} bpm &middot; 1-min drop: {{.HRRecFmt}}</div>
   </div>
-  <div class="card">
+  <div class="card kpi-card">
     <div class="card-head"><span class="card-title">Distance &amp; Climb</span></div>
     <div class="kpi-val">{{.DistFmt}}</div>
     <div class="kpi-sub">Elevation gain: {{.ElevFmt}}</div>
   </div>
-  <div class="card">
-    <div class="card-head"><span class="card-title">Energy</span></div>
-    <div class="kpi-val">{{.CaloriesFmt}} <span style="font-size:13px;color:var(--muted)">kcal</span></div>
-    <div class="kpi-sub">FIT status: {{if .Activity.FITFetched}}Parsed{{else}}Summary only{{end}}</div>
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Energy &amp; Source</span></div>
+    <div class="kpi-val">{{.CaloriesFmt}} <span class="kpi-unit">kcal</span></div>
+    <div class="kpi-sub">{{if .Activity.FITFetched}}Full .FIT stream cached{{else}}Activity summary only{{end}}</div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head">
+    <div>
+      <h2 class="card-title">48-Hour Recovery Impact (HRV Response)</h2>
+      <p class="card-sub">{{.Impact.Verdict}}</p>
+    </div>
+    <span class="badge {{if .Impact.HasData}}badge-info{{else}}badge-muted{{end}}">T0 &rarr; T+2</span>
+  </div>
+  <div class="grid-3" style="margin-bottom:0">
+    <div style="padding:10px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border)">
+      <div class="card-meta">Session Morning (T0 · {{.Impact.T0Date}})</div>
+      <div class="mono" style="font-size:18px;font-weight:600;margin-top:4px">{{.Impact.T0HRV}}</div>
+      <div class="mono" style="font-size:12px;color:var(--muted)">{{.Impact.T0Delta}}</div>
+    </div>
+    <div style="padding:10px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border)">
+      <div class="card-meta">Next Morning (T+1 · {{.Impact.T1Date}})</div>
+      <div class="mono" style="font-size:18px;font-weight:600;margin-top:4px">{{.Impact.T1HRV}}</div>
+      <div class="mono" style="font-size:12px;color:var(--muted)">{{.Impact.T1Delta}}</div>
+    </div>
+    <div style="padding:10px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border)">
+      <div class="card-meta">Two Mornings Later (T+2 · {{.Impact.T2Date}})</div>
+      <div class="mono" style="font-size:18px;font-weight:600;margin-top:4px">{{.Impact.T2HRV}}</div>
+      <div class="mono" style="font-size:12px;color:var(--muted)">{{.Impact.T2Delta}}</div>
+    </div>
   </div>
 </div>
 
@@ -66,8 +93,8 @@
   </div>
   {{end}}
 {{else}}
-<div class="card" style="margin-bottom:14px">
-  <p style="margin:0;color:var(--muted)">Per-second telemetry (.FIT) has not been downloaded yet. Click "Download &amp; Parse .FIT Telemetry" above to pull HR samples, zone breakdown, and GPS coordinates.</p>
+<div class="empty-state" style="margin-bottom:14px">
+  Per-second telemetry (.FIT) has not been downloaded yet. Click <strong>Download &amp; Parse .FIT Telemetry</strong> above to pull HR samples, zone breakdown, and GPS coordinates.
 </div>
 {{end}}
 
@@ -75,13 +102,18 @@
   <div class="card">
     <div class="card-head"><h2 class="card-title">Heart Rate Zone Breakdown</h2></div>
     <table>
-      <thead><tr><th>Zone</th><th>Minutes</th><th>Share</th></tr></thead>
+      <thead><tr><th>Zone</th><th class="num">Minutes</th><th>Share</th></tr></thead>
       <tbody>
         {{range .Zones}}
         <tr>
           <td class="mono">{{.Name}}</td>
-          <td class="mono">{{.Minutes}}</td>
-          <td class="mono">{{.Share}}</td>
+          <td class="num mono">{{.Minutes}}</td>
+          <td>
+            <div class="bar-cell">
+              <div class="mini-bar"><div class="mini-bar-fill {{.ColorClass}}" style="width:{{printf "%.1f" .Pct}}%"></div></div>
+              <span class="mono" style="min-width:34px;text-align:right">{{.Share}}</span>
+            </div>
+          </td>
         </tr>
         {{end}}
       </tbody>

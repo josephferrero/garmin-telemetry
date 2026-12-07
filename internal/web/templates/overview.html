@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <h1 class="page-title">Autonomic Command Center</h1>
-    <p class="page-sub">Rolling 60-day baseline (&plusmn;1 SD) across HRV, resting heart rate, sleep timing, and HR load</p>
+    <h1 class="page-title">Daily Readiness &amp; Recovery</h1>
+    <p class="page-sub">Your personal 60-day baseline across overnight recovery, resting heart rate, sleep rhythm, and training load</p>
   </div>
   <div class="segmented">
     {{range .RangeOptions}}
@@ -12,47 +12,96 @@
 </div>
 
 {{if not .HasData}}
-<div class="card">
-  <p style="margin:0 0 10px">No physiology data synced yet.</p>
-  <a href="/settings" class="btn btn-primary">Go to Settings to Sync</a>
+<div class="empty-state">
+  <p style="margin:0 0 12px">No physiology data synced yet. Connect your Garmin key or explore the demo dataset to see your readiness brief.</p>
+  <a href="/settings" hx-boost="true" class="btn btn-primary">Go to Settings to Sync</a>
 </div>
 {{else}}
 
+<section class="brief-card brief-{{.Brief.Severity}}" aria-label="Daily recovery brief">
+  <div class="brief-top">
+    <span class="brief-status">
+      <span class="badge badge-{{.Brief.Severity}}">{{.Brief.Status}}</span>
+      <span>Daily Recovery Brief</span>
+    </span>
+    {{if .Brief.AsOfDate}}<span class="card-meta">As of {{.Brief.AsOfDate}}</span>{{end}}
+  </div>
+  <h2 class="brief-headline">{{.Brief.Headline}}</h2>
+  {{if .Brief.Summary}}<p class="brief-summary">{{.Brief.Summary}}</p>{{end}}
+  <div class="brief-cues">
+    <span class="brief-cue"><strong>Top Driver:</strong> {{.Brief.PrimaryDriver}}</span>
+    <span class="brief-cue"><strong>Last Night:</strong> {{.Brief.SleepCue}}</span>
+    <span class="brief-cue"><strong>Training Cue:</strong> {{.Brief.TrainingCue}}</span>
+  </div>
+</section>
+
 <div class="grid-4">
-  <div class="card">
+  <div class="card kpi-card">
     <div class="card-head">
-      <span class="card-title">Overnight HRV</span>
+      <span class="card-title">Overnight Recovery (HRV)</span>
       <span class="badge {{.HRVBadgeClass}}">{{.HRVBadgeText}}</span>
     </div>
-    <div class="kpi-val">{{.LatestHRV}} <span style="font-size:13px;color:var(--muted)">ms</span></div>
-    <div class="kpi-sub">60d base: {{.HRVBase}} &middot; 7d avg: {{.HRV7d}}</div>
+    <div class="kpi-val">{{.LatestHRV}} <span class="kpi-unit">ms</span></div>
+    <div class="kpi-explain">{{.HRVExplain}}</div>
+    {{if .HRVGaugeShow}}
+    <div class="range-wrap">
+      <div class="range-labels">
+        <span>Lower</span>
+        <span>Normal (&plusmn;1 SD)</span>
+        <span>Higher</span>
+      </div>
+      <div class="range-track">
+        <div class="range-zone"></div>
+        <div class="range-mid"></div>
+        <div class="range-dot" style="left:{{.HRVGaugePct}}%"></div>
+      </div>
+    </div>
+    {{end}}
+    <div class="kpi-sub">60d avg: {{.HRVBase}}</div>
   </div>
 
-  <div class="card">
+  <div class="card kpi-card">
     <div class="card-head">
       <span class="card-title">Resting Heart Rate</span>
       <span class="badge {{.RHRBadgeClass}}">{{.RHRBadgeText}}</span>
     </div>
-    <div class="kpi-val">{{.LatestRHR}} <span style="font-size:13px;color:var(--muted)">bpm</span></div>
-    <div class="kpi-sub">60d base: {{.RHRBase}} &middot; 7d avg: {{.RHR7d}}</div>
+    <div class="kpi-val">{{.LatestRHR}} <span class="kpi-unit">bpm</span></div>
+    <div class="kpi-explain">{{.RHRExplain}}</div>
+    {{if .RHRGaugeShow}}
+    <div class="range-wrap">
+      <div class="range-labels">
+        <span>Lower</span>
+        <span>Normal</span>
+        <span>Higher</span>
+      </div>
+      <div class="range-track">
+        <div class="range-zone"></div>
+        <div class="range-mid"></div>
+        <div class="range-dot" style="left:{{.RHRGaugePct}}%"></div>
+      </div>
+    </div>
+    {{end}}
+    <div class="kpi-sub">60d avg: {{.RHRBase}}</div>
   </div>
 
-  <div class="card">
+  <div class="card kpi-card">
     <div class="card-head">
-      <span class="card-title">Sleep Regularity (30d)</span>
+      <span class="card-title">Sleep Schedule (30d)</span>
       <span class="badge {{.SleepBadgeClass}}">{{.SleepBadgeText}}</span>
     </div>
-    <div class="kpi-val">&plusmn;{{.BedSDMin}} <span style="font-size:13px;color:var(--muted)">min</span></div>
-    <div class="kpi-sub">Median: {{.MedianSleepH}}h &middot; Jetlag: {{.SocialJetlag}}</div>
+    <div class="kpi-val">&plusmn;{{.BedSDMin}} <span class="kpi-unit">min spread</span></div>
+    <div class="kpi-explain">{{.SleepExplain}}</div>
+    <div class="kpi-sub">Median: {{.MedianSleepH}}h &middot; Weekend shift: {{.SocialJetlag}}</div>
   </div>
 
-  <div class="card">
+  <div class="card kpi-card">
     <div class="card-head">
-      <span class="card-title">7d HR Load / ACWR</span>
+      <span class="card-title">7-Day Training Load</span>
       <span class="badge {{.LoadBadgeClass}}">{{.LoadBadgeText}}</span>
     </div>
-    <div class="kpi-val">{{.Load7d}} <span style="font-size:13px;color:var(--muted)">TRIMP</span></div>
-    <div class="kpi-sub">{{.ActiveDays7d}} active days &middot; {{.Strength7d}} strength</div>
+    <div class="kpi-val">{{.Load7d}} <span class="kpi-unit">TRIMP</span></div>
+    <div class="kpi-explain">{{.LoadExplain}}</div>
+    <div class="kpi-sub">{{.LoadSub}}</div>
   </div>
 </div>
 
@@ -62,7 +111,7 @@
   <div class="flag flag-{{.Severity}}">
     <div>
       <strong>{{.Title}}</strong>
-      <span style="color:var(--muted);margin-left:8px;font-family:var(--mono);font-size:12px">{{.Detail}}</span>
+      <span class="mono" style="color:var(--muted);margin-left:8px;font-size:12px">{{.Detail}}</span>
     </div>
     <span class="badge badge-{{.Severity}}">{{.Severity}}</span>
   </div>
@@ -70,10 +119,45 @@
 </div>
 {{end}}
 
+{{if .InsightCards}}
+<div class="section-head">
+  <div>
+    <h2 class="section-title">What Your Data Is Telling You</h2>
+    <p class="section-sub">Plain-English patterns automatically measured across your sleep, heart rate, and workouts</p>
+  </div>
+</div>
+<div class="insights-grid">
+  {{range .InsightCards}}
+  <article class="insight-card insight-{{.Severity}}">
+    <div class="insight-head">
+      <span class="insight-cat">{{.Category}}</span>
+      <span class="badge badge-{{.Severity}}">{{.Severity}}</span>
+    </div>
+    <h3 class="insight-title">{{.Title}}</h3>
+    <p class="insight-body">{{.Body}}</p>
+    <div class="insight-foot">
+      <span class="insight-evidence">{{.Evidence}}</span>
+      {{if .LinkURL}}<a href="{{.LinkURL}}" hx-boost="true" class="insight-link">{{.LinkText}} &rarr;</a>{{end}}
+    </div>
+  </article>
+  {{end}}
+</div>
+{{end}}
+
+<div class="section-head">
+  <div>
+    <h2 class="section-title">Recovery Timeline &amp; Readiness Balance</h2>
+    <p class="section-sub">Shaded bands mark your personal 60-day normal range (&plusmn;1 standard deviation)</p>
+  </div>
+</div>
+
 <div class="grid-2-1">
   <div class="card">
     <div class="card-head">
-      <h2 class="card-title">Autonomic Timeline (HRV &plusmn;1SD &middot; RHR &plusmn;1SD &middot; Daily TRIMP)</h2>
+      <div>
+        <h3 class="card-title">Recovery &amp; Strain Timeline</h3>
+        <p class="card-sub">Overnight HRV, resting HR, and daily workout load (TRIMP)</p>
+      </div>
       <span class="card-meta">{{.RangeLabel}}</span>
     </div>
     <div class="chart-tall" data-chart-url="/api/charts/autonomic?range={{.Range}}"></div>
@@ -81,47 +165,72 @@
 
   <div class="card">
     <div class="card-head">
-      <h2 class="card-title">30-Day Autonomic Quadrant</h2>
-      <span class="card-meta">HRV Z vs RHR Z</span>
+      <div>
+        <h3 class="card-title">30-Day Readiness Quadrant</h3>
+        <p class="card-sub">Top-left is primed (high HRV, low resting HR)</p>
+      </div>
+      <span class="card-meta">HRV vs RHR</span>
     </div>
     <div class="chart-tall" data-chart-url="/api/charts/quadrant"></div>
   </div>
 </div>
 
-<div class="card" style="margin-bottom:14px">
-  <div class="card-head">
-    <div>
-      <h2 class="card-title">Daily Average Heart Rate &amp; HR Envelope</h2>
-      <span class="card-meta">24h Avg HR + 7d mean &middot; Daily Min–Max band &middot; Resting HR &middot; Activity Avg HR</span>
+<div class="grid-2">
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3 class="card-title">Daily Heart Rate Range</h3>
+        <p class="card-sub">24-hour average HR, daily min–max span, resting HR, and workout HR</p>
+      </div>
+      {{if and (not .DemoMode) (gt .MissingAvgHRCount 0)}}
+      <div id="sync-status" style="display:flex;align-items:center;gap:8px">
+        <form hx-post="/sync/avg-hr" hx-target="#sync-status" hx-swap="innerHTML" style="margin:0">
+          <input type="hidden" name="days" value="{{.RangeDays}}">
+          <button type="submit" class="btn btn-sm">Sync 24h Avg HR ({{.MissingAvgHRCount}}d missing)</button>
+        </form>
+      </div>
+      {{end}}
     </div>
-    {{if and (not .DemoMode) (gt .MissingAvgHRCount 0)}}
-    <div id="sync-status" style="display:flex;align-items:center;gap:8px">
-      <form hx-post="/sync/avg-hr" hx-target="#sync-status" hx-swap="innerHTML" style="margin:0">
-        <input type="hidden" name="days" value="{{.RangeDays}}">
-        <button type="submit" class="btn btn-sm">Sync 24h Avg HR ({{.MissingAvgHRCount}}d missing)</button>
-      </form>
-    </div>
-    {{end}}
+    <div class="chart-box" data-chart-url="/api/charts/heart-rate?range={{.Range}}"></div>
   </div>
-  <div class="chart-box" data-chart-url="/api/charts/heart-rate?range={{.Range}}"></div>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3 class="card-title">Weekly Recovery Rhythm</h3>
+        <p class="card-sub">Average HRV, resting HR, and daytime stress from Monday through Sunday</p>
+      </div>
+      <span class="card-meta">Mon–Sun</span>
+    </div>
+    <div class="chart-box" data-chart-url="/api/charts/weekly-rhythm"></div>
+  </div>
 </div>
 
 {{if .HasVitals}}
-<div class="grid-4">
-  <div class="card">
-    <div class="card-head"><span class="card-title">VO2 Max</span></div>
+<div class="section-head">
+  <div>
+    <h2 class="section-title">Long-Term Fitness &amp; Oxygen Vitals</h2>
+    <p class="section-sub">Latest aerobic capacity, physiological age, and overnight blood oxygen</p>
+  </div>
+</div>
+<div class="grid-3">
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Cardio Fitness (VO2 Max)</span></div>
     <div class="kpi-val">{{.VO2MaxFmt}}</div>
-    <div class="kpi-sub">mL/kg/min</div>
+    <div class="kpi-sub">mL/kg/min aerobic ceiling</div>
   </div>
-  <div class="card">
-    <div class="card-head"><span class="card-title">Fitness Age</span></div>
+  <div class="card kpi-card">
+    <div class="card-head">
+      <span class="card-title">Fitness Age</span>
+      {{if .AchievableFmt}}<span class="badge badge-info">Goal {{.AchievableFmt}}</span>{{end}}
+    </div>
     <div class="kpi-val">{{.FitnessAgeFmt}}</div>
-    <div class="kpi-sub">Garmin physiological estimate</div>
+    <div class="kpi-sub">{{.FitnessAgeDeltaFmt}}</div>
   </div>
-  <div class="card">
-    <div class="card-head"><span class="card-title">Latest SpO2</span></div>
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Overnight SpO2</span></div>
     <div class="kpi-val">{{.SpO2Fmt}}</div>
-    <div class="kpi-sub">Acclimation / overnight avg</div>
+    <div class="kpi-sub">Average overnight blood oxygen saturation</div>
   </div>
 </div>
 {{end}}

@@ -6,18 +6,26 @@
   <title>{{.Title}} — Garmin Telemetry</title>
   <link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
   <link rel="stylesheet" href="/static/app.css">
+  <script>
+    try {
+      const t = localStorage.getItem("telemetry-theme");
+      if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    } catch {}
+  </script>
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/vendor/echarts.min.js" defer></script>
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/">
-      <span class="brand-dot"></span>
+    <a class="brand" href="/" hx-boost="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--emerald);flex-shrink:0">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+      </svg>
       <span>GARMIN TELEMETRY</span>
       {{if .DemoMode}}<span class="badge badge-warn">DEMO</span>{{end}}
     </a>
-    <nav class="nav">
+    <nav class="nav" aria-label="Primary">
       <a href="/" hx-boost="true" class="{{if eq .ActiveNav "overview"}}active{{end}}">Overview</a>
       <a href="/sleep" hx-boost="true" class="{{if eq .ActiveNav "sleep"}}active{{end}}">Sleep</a>
       <a href="/correlations" hx-boost="true" class="{{if eq .ActiveNav "correlations"}}active{{end}}">Correlations</a>
@@ -25,9 +33,15 @@
       <a href="/settings" hx-boost="true" class="{{if eq .ActiveNav "settings"}}active{{end}}">Settings</a>
     </nav>
     <div class="topbar-actions">
-      <button type="button" class="btn btn-sm" data-toggle-theme>Theme</button>
+      <button type="button" class="btn btn-sm" data-toggle-theme aria-label="Toggle light or dark theme" title="Toggle theme">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+        <span>Theme</span>
+      </button>
       <form method="post" action="/logout" style="margin:0">
-        <button type="submit" class="btn btn-sm">Logout</button>
+        <button type="submit" class="btn btn-sm">Sign Out</button>
       </form>
     </div>
   </header>

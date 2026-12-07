@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"html/template"
@@ -10,8 +11,10 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	stdsync "sync"
 	"time"
 
+	"github.com/josephferrero/garmin-telemetry/internal/analytics"
 	"github.com/josephferrero/garmin-telemetry/internal/config"
 	"github.com/josephferrero/garmin-telemetry/internal/crypto"
 	"github.com/josephferrero/garmin-telemetry/internal/db"
@@ -38,6 +41,10 @@ type Server struct {
 	loginTpl *template.Template
 	partials *template.Template
 	handler  http.Handler
+
+	overnightMu    stdsync.Mutex
+	overnightVer   string
+	overnightCache analytics.OvernightSummary
 }
 
 // NewServer constructs and wires all HTTP routes, templates, static assets, and CSRF protection.
@@ -109,6 +116,10 @@ func NewServer(cfg config.Config, log *slog.Logger, store *db.Store, vault *cryp
 	mux.Handle("GET /api/charts/activity-calendar", s.requireAuth(s.handleChartActivityCalendar))
 	mux.Handle("GET /api/charts/weekly-zones", s.requireAuth(s.handleChartWeeklyZones))
 	mux.Handle("GET /api/charts/activity-telemetry/{id}", s.requireAuth(s.handleChartActivityTelemetry))
+	mux.Handle("GET /api/charts/overnight-recovery", s.requireAuth(s.handleChartOvernightRecovery))
+	mux.Handle("GET /api/charts/weekly-rhythm", s.requireAuth(s.handleChartWeeklyRhythm))
+	mux.Handle("GET /api/charts/sport-recovery", s.requireAuth(s.handleChartSportRecovery))
+	mux.Handle("GET /api/charts/chronic-lag", s.requireAuth(s.handleChartChronicLag))
 	mux.Handle("GET /api/activities/{id}/track", s.requireAuth(s.handleActivityTrack))
 
 	csrf := http.NewCrossOriginProtection()
@@ -249,4 +260,28 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) getOvernightSummary(ctx context.Context, sleeps []db.DailySleep) analytics.OvernightSummary {
+	ver, err := s.store.GetIntradayCacheVersion(ctx)
+
+	s.overnightMu.Lock()
+	if err == nil && ver != "" && ver == s.overnightVer && s.overnightCache.ByDate != nil {
+		cached := s.overnightCache
+		s.overnightMu.Unlock()
+		return cached
+	}
+	s.overnightMu.Unlock()
+
+	hrvRows, _ := s.store.ListIntradayHRV(ctx, "", "")
+	hrRows, _ := s.store.ListIntradayHR(ctx, "", "")
+	ov := analytics.BuildOvernightSummary(sleeps, hrvRows, hrRows)
+
+	if err == nil && ver != "" {
+		s.overnightMu.Lock()
+		s.overnightVer = ver
+		s.overnightCache = ov
+		s.overnightMu.Unlock()
+	}
+	return ov
 }

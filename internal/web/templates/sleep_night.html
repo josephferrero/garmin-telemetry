@@ -3,7 +3,7 @@
   <div>
     <p style="margin:0 0 4px"><a href="/sleep" hx-boost="true">&larr; Back to Sleep</a></p>
     <h1 class="page-title">Overnight Inspector &mdash; {{.Date}}</h1>
-    <p class="page-sub mono">{{.SleepWindowFmt}} &middot; {{.DurationFmt}} sleep &middot; {{.AwakeMinFmt}} awake ({{.AwakeCount}}x)</p>
+    <p class="page-sub mono">{{.SleepWindowFmt}} &middot; {{.DurationFmt}} asleep &middot; {{.AwakeMinFmt}} awake ({{.AwakeCount}}x)</p>
   </div>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <a href="/sleep/{{.PrevDate}}" hx-boost="true" class="btn btn-sm">&larr; {{.PrevDate}}</a>
@@ -20,43 +20,58 @@
 <div class="err-box">{{.Notice}}</div>
 {{end}}
 
-<div class="grid-4">
-  <div class="card">
-    <div class="card-head"><span class="card-title">Overnight HR (2-min)</span></div>
-    <div class="kpi-val">{{.HRMedFmt}} <span style="font-size:13px;color:var(--muted)">bpm</span></div>
-    <div class="kpi-sub">Min: {{.HRMinFmt}} &middot; Max: {{.HRMaxFmt}} bpm</div>
+<section class="brief-card brief-{{.NightVerdictSev}}" aria-label="Overnight recovery verdict">
+  <div class="brief-top">
+    <span class="brief-status">
+      <span class="badge {{.NightVerdictBadge}}">{{.NightVerdictStatus}}</span>
+      <span>Overnight Verdict</span>
+    </span>
+    <span class="card-meta">HR Nadir: {{.NadirSummary}}</span>
   </div>
-  <div class="card">
+  <h2 class="brief-headline">{{.NightVerdictTitle}}</h2>
+  <p class="brief-summary">{{.NightVerdictDetail}}</p>
+</section>
+
+<div class="grid-4">
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Overnight Heart Rate</span></div>
+    <div class="kpi-val">{{.HRMedFmt}} <span class="kpi-unit">bpm median</span></div>
+    <div class="kpi-sub">Nadir: {{.NadirSummary}} &middot; Range {{.HRMinFmt}}–{{.HRMaxFmt}} bpm</div>
+  </div>
+  <div class="card kpi-card">
     <div class="card-head"><span class="card-title">Overnight HRV (5-min)</span></div>
-    <div class="kpi-val">{{.HRVMedFmt}} <span style="font-size:13px;color:var(--muted)">ms</span></div>
+    <div class="kpi-val">{{.HRVMedFmt}} <span class="kpi-unit">ms median</span></div>
     <div class="kpi-sub">1st half: {{.HRV1Fmt}} &rarr; 2nd half: {{.HRV2Fmt}}</div>
   </div>
-  <div class="card">
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Sleep Stages &amp; Efficiency</span></div>
+    <div class="kpi-val">{{.EfficiencyFmt}}<span class="kpi-unit">%</span></div>
+    <div class="kpi-sub">Deep {{.DeepFmt}} &middot; REM {{.REMFmt}} &middot; Light {{.LightFmt}}</div>
+  </div>
+  <div class="card kpi-card">
     <div class="card-head">
-      <span class="card-title">Awake &amp; Restlessness</span>
+      <span class="card-title">Restlessness &amp; Breathing</span>
       <span class="badge {{.RestBadgeClass}}">{{.RestBadgeText}}</span>
     </div>
-    <div class="kpi-val">{{.AwakeMinFmt}}</div>
-    <div class="kpi-sub">{{.AwakeCount}} awakenings &middot; {{.EfficiencyFmt}}% eff</div>
-  </div>
-  <div class="card">
-    <div class="card-head"><span class="card-title">Sleep Stress &amp; Resp</span></div>
-    <div class="kpi-val">{{.SleepStressFmt}}</div>
-    <div class="kpi-sub">Respiration: {{.RespFmt}} brpm</div>
+    <div class="kpi-val">{{.SleepStressFmt}} <span class="kpi-unit">stress</span></div>
+    <div class="kpi-sub">Respiration: {{.RespFmt}} brpm &middot; {{.AwakeCount}} awakenings</div>
   </div>
 </div>
 
 {{if .HasRaw}}
 <div class="card">
   <div class="card-head">
-    <h2 class="card-title">Raw Overnight Telemetry (2-min HR with Nadir &middot; 5-min HRV)</h2>
-    <span class="card-meta">Local wall-clock time</span>
+    <div>
+      <h2 class="card-title">Continuous Overnight Telemetry (2-min HR &middot; 5-min HRV)</h2>
+      <p class="card-sub">Local wall-clock time across your sleep window</p>
+    </div>
+    <span class="card-meta">Nadir: {{.NadirSummary}}</span>
   </div>
   <div class="chart-tall" data-chart-url="/api/charts/night/{{.Date}}"></div>
 </div>
 {{else}}
-<div class="card">
-  <p style="margin:0;color:var(--muted)">Raw intraday 2-min HR and 5-min HRV have not been fetched for {{.Date}} yet. Click <strong>Fetch Raw Night Data</strong> above (or run <strong>Sync Everything</strong> in Settings).</p>
+<div class="empty-state">
+  Raw intraday 2-minute heart rate and 5-minute HRV have not been fetched for {{.Date}} yet. Click <strong>Fetch Raw Night Data</strong> above (or run <strong>Sync Everything</strong> in Settings).
 </div>
 {{end}}
 {{end}}

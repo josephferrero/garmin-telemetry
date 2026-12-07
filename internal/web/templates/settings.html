@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <h1 class="page-title">Sync Control &amp; Data Hygiene</h1>
-    <p class="page-sub">Manage Garmin Personal API syncing, 24h JWT status, HR calibration, and local storage</p>
+    <h1 class="page-title">Sync Control &amp; Calibration</h1>
+    <p class="page-sub">Manage Garmin Personal API syncing, heart-rate zone calibration, and local database storage</p>
   </div>
 </div>
 
@@ -30,11 +30,11 @@
         <button type="submit" class="btn">Sync Everything</button>
       </form>
     </div>
-    <p style="margin:0 0 12px;color:var(--muted);font-size:12px">
-      Sync Everything pulls all summaries, 2-min HR, 5-min HRV, sleep, VO2 max, Fitness Age, SpO2, Body Battery, Hydration, and activity .FIT files (resumable, skips already-cached raw dates).
+    <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px">
+      Sync Everything pulls daily summaries, 2-min HR, 5-min HRV, sleep, VO2 max, Fitness Age, SpO2, Body Battery, Hydration, and activity .FIT files (resumable, skips cached raw dates).
     </p>
     {{else}}
-    <p style="color:var(--muted);margin-top:0">Running with synthetic 180-day demo data. Reset database below to connect your real Garmin Personal API Key.</p>
+    <p style="color:var(--muted);margin-top:0">Running with synthetic 180-day demo data. Reset the database below to connect your real Garmin Personal API Key.</p>
     {{end}}
 
     <div id="sync-status">
@@ -71,7 +71,12 @@
 
 <div class="grid-2">
   <div class="card">
-    <div class="card-head"><h2 class="card-title">HR Calibration (for TRIMP &amp; Zones)</h2></div>
+    <div class="card-head"><h2 class="card-title">Heart Rate Calibration (TRIMP &amp; Zones)</h2></div>
+    {{if .MaxHRCaution}}
+    <div class="callout callout-warn">
+      <strong>Max HR calibration notice:</strong> Recorded activities have reached <strong>{{.ObservedMaxHR}} bpm</strong>, which exceeds your configured Max Heart Rate (<strong>{{.Biometrics.MaxHR}} bpm</strong>). Raising Max HR below prevents overestimating training load (TRIMP) and Zone 4–5 minutes.
+    </div>
+    {{end}}
     <form method="post" action="/settings/biometrics">
       <div style="display:flex;gap:12px;flex-wrap:wrap">
         <div class="field" style="flex:1;min-width:140px">

@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <h1 class="page-title">Load-to-Recovery Lag Explorer</h1>
-    <p class="page-sub">Spearman &rho; across T+0 (same night), T+1 (next night), and T+2 (two nights later). Cells with n &lt; 14 or p &ge; 0.05 are muted.</p>
+    <h1 class="page-title">What Drives Your Recovery?</h1>
+    <p class="page-sub">Tests how daily load, stress, and sleep timing affect recovery the same night (T+0), next morning (T+1), and two nights later (T+2). Pairs with fewer than 14 days or weak statistical confidence are muted.</p>
   </div>
   <div class="segmented">
     {{range .Outcomes}}
@@ -11,11 +11,39 @@
   </div>
 </div>
 
+{{if .TopDrivers}}
+<div class="section-head">
+  <div>
+    <h2 class="section-title">Strongest Personal Drivers</h2>
+    <p class="section-sub">Top statistically reliable relationships across your synced history</p>
+  </div>
+</div>
+<div class="insights-grid">
+  {{range .TopDrivers}}
+  <article class="insight-card insight-{{.Severity}}">
+    <div class="insight-head">
+      <span class="insight-cat">{{.Category}}</span>
+      <span class="badge badge-{{.Severity}}">{{.Severity}}</span>
+    </div>
+    <h3 class="insight-title">{{.Title}}</h3>
+    <p class="insight-body">{{.Body}}</p>
+    <div class="insight-foot">
+      <span class="insight-evidence">{{.Evidence}}</span>
+      {{if .LinkURL}}<a href="{{.LinkURL}}" hx-boost="true" class="insight-link">{{.LinkText}} &rarr;</a>{{end}}
+    </div>
+  </article>
+  {{end}}
+</div>
+{{end}}
+
 <div class="grid-2">
   <div class="card">
     <div class="card-head">
-      <h2 class="card-title">Cross-Lag Matrix → {{.OutcomeLabel}}</h2>
-      <span class="card-meta">Click any cell to inspect scatter</span>
+      <div>
+        <h2 class="card-title">Lag Correlation Matrix &rarr; {{.OutcomeLabel}}</h2>
+        <p class="card-sub">Green means higher driver values coincide with higher {{.OutcomeLabel}}; rose means lower</p>
+      </div>
+      <span class="card-meta">Click any cell to inspect</span>
     </div>
     <div class="chart-box" style="height:360px" data-corr-heatmap="true" data-chart-url="/api/charts/corr-heatmap?outcome={{.Outcome}}"></div>
   </div>
@@ -23,5 +51,29 @@
   <div id="corr-drilldown" class="card">
     {{template "corr_drilldown_inner" .Drill}}
   </div>
+</div>
+
+<div class="section-head">
+  <div>
+    <h2 class="section-title">Multi-Week Training Adaptation</h2>
+    <p class="section-sub">How sustained 4-week training load (28-day TRIMP) correlates with HRV and resting HR 0 to 35 days later</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <div>
+      <h3 class="card-title">Chronic 28-Day Load vs Future Recovery (0d to +35d)</h3>
+      <p class="card-sub">Positive HRV correlation at +14d to +35d indicates aerobic fitness adaptation rather than immediate fatigue</p>
+    </div>
+    <span class="card-meta">{{if gt .ChronicLagsCount 0}}{{.ChronicLagsCount}} lag windows tested{{else}}Need 28d+ history{{end}}</span>
+  </div>
+  {{if gt .ChronicLagsCount 0}}
+  <div class="chart-box" data-chart-url="/api/charts/chronic-lag"></div>
+  {{else}}
+  <div class="empty-state">
+    Keep syncing daily summaries and workouts — at least 21–28 days of history are needed to measure multi-week fitness adaptation lags.
+  </div>
+  {{end}}
 </div>
 {{end}}

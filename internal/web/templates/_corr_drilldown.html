@@ -1,14 +1,16 @@
 {{define "corr_drilldown_inner"}}
 <div class="card-head">
-  <h2 class="card-title">{{.DriverLabel}} (T+{{.Lag}}) → {{.OutcomeLabel}}</h2>
+  <div>
+    <h2 class="card-title">{{.DriverLabel}} &middot; {{.LagLabel}} &rarr; {{.OutcomeLabel}}</h2>
+  </div>
   <span class="badge {{if .Strong}}badge-good{{else}}badge-muted{{end}}">
     n={{.N}} &middot; &rho;={{.Spearman}} &middot; p={{.PValue}}
   </span>
 </div>
-{{if .MutedReason}}
-<p style="margin:0 0 8px;font-size:12px;color:var(--muted)">{{.MutedReason}}</p>
-{{end}}
-<div class="chart-box" style="height:320px" data-chart-url="/api/charts/corr-scatter?driver={{.DriverKey}}&outcome={{.OutcomeKey}}&lag={{.Lag}}"></div>
+<div class="callout {{if .Strong}}callout-info{{end}}" style="margin-bottom:12px">
+  {{.PlainVerdict}}
+</div>
+<div class="chart-box" style="height:300px" data-chart-url="/api/charts/corr-scatter?driver={{.DriverKey}}&outcome={{.OutcomeKey}}&lag={{.Lag}}"></div>
 {{end}}
 
 {{define "corr_drilldown_fragment"}}

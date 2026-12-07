@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <h1 class="page-title">Strength, Hiking &amp; General Fitness</h1>
-    <p class="page-sub">HR-based TRIMP load, zone balance, elevation, and consistency across recorded sessions</p>
+    <h1 class="page-title">Training &amp; Activity Log</h1>
+    <p class="page-sub">Heart-rate training load (TRIMP), zone time, elevation gain, and next-day HRV recovery by sport</p>
   </div>
   <div class="segmented">
     {{range .SportOptions}}
@@ -11,26 +11,81 @@
   </div>
 </div>
 
+<div class="grid-2">
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h2 class="card-title">Daily Load Calendar</h2>
+        <p class="card-sub">Training load intensity across the year</p>
+      </div>
+      <span class="card-meta">TRIMP</span>
+    </div>
+    <div class="chart-sm" data-chart-url="/api/charts/activity-calendar?sport={{.Sport}}"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h2 class="card-title">Recovery Impact by Sport</h2>
+        <p class="card-sub">Average HRV shift vs 60-day baseline the next morning (T+1) and 2 days later (T+2)</p>
+      </div>
+      <span class="card-meta">T+1 / T+2</span>
+    </div>
+    <div class="chart-sm" data-chart-url="/api/charts/sport-recovery"></div>
+  </div>
+</div>
+
+{{if .SportRecovery}}
 <div class="card" style="margin-bottom:14px">
   <div class="card-head">
-    <h2 class="card-title">Daily Load Calendar Heatmap</h2>
-    <span class="card-meta">TRIMP intensity</span>
+    <div>
+      <h2 class="card-title">Sport-by-Sport Recovery Summary</h2>
+      <p class="card-sub">How different activities typically load your cardiovascular system and shift overnight HRV</p>
+    </div>
   </div>
-  <div class="chart-sm" data-chart-url="/api/charts/activity-calendar?sport={{.Sport}}"></div>
+  <div style="overflow-x:auto">
+    <table>
+      <thead>
+        <tr>
+          <th>Sport</th>
+          <th class="num">Sessions</th>
+          <th class="num">Avg Duration</th>
+          <th class="num">Avg Load</th>
+          <th>Overnight HRV Response</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .SportRecovery}}
+        <tr>
+          <td><strong>{{.Sport}}</strong></td>
+          <td class="num mono">{{.Sessions}}</td>
+          <td class="num mono">{{printf "%.0f" .AvgDurMin}}m</td>
+          <td class="num mono">{{printf "%.0f" .AvgTRIMP}} TRIMP</td>
+          <td style="color:var(--muted)">{{.Summary}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
 </div>
+{{end}}
 
 <div class="card" style="margin-bottom:14px">
   <div class="card-head">
-    <h2 class="card-title">Weekly HR Zone Distribution &amp; Elevation</h2>
-    <span class="card-meta">Minutes in Z1–Z5 + elevation gain (m)</span>
+    <div>
+      <h2 class="card-title">Weekly Heart Rate Zones &amp; Elevation</h2>
+      <p class="card-sub">Minutes spent in Zones 1–5 plus weekly climbing meters</p>
+    </div>
   </div>
   <div class="chart-box" data-chart-url="/api/charts/weekly-zones?sport={{.Sport}}"></div>
 </div>
 
 <div class="card">
   <div class="card-head">
-    <h2 class="card-title">Recorded Sessions ({{len .Activities}})</h2>
-    <span class="card-meta">Click any activity to inspect telemetry &amp; route</span>
+    <div>
+      <h2 class="card-title">Recorded Sessions ({{len .Activities}})</h2>
+      <p class="card-sub">Click any session to inspect GPS route, heart rate zones, laps, and 48-hour recovery impact</p>
+    </div>
   </div>
   <div style="overflow-x:auto">
     <table>
@@ -38,12 +93,12 @@
         <tr>
           <th>Date</th>
           <th>Activity</th>
-          <th>Type</th>
+          <th>Sport</th>
           <th>Duration</th>
-          <th>Dist / Elev</th>
+          <th>Distance / Climb</th>
           <th>Avg / Max HR</th>
-          <th>TRIMP</th>
-          <th>FIT</th>
+          <th class="num">TRIMP</th>
+          <th>Telemetry</th>
         </tr>
       </thead>
       <tbody>
@@ -51,13 +106,13 @@
         <tr>
           <td class="mono">{{.CalendarDate}}</td>
           <td><a href="/activities/{{.ActivityID}}" hx-boost="true"><strong>{{.ActivityName}}</strong></a></td>
-          <td class="mono" style="color:var(--muted)">{{.ActivityType}}</td>
+          <td><span class="pill">{{.Category}}</span></td>
           <td class="mono">{{.DurationFmt}}</td>
           <td class="mono">{{.DistElevFmt}}</td>
           <td class="mono">{{.HRFmt}}</td>
-          <td class="mono">{{.TRIMPFmt}}</td>
+          <td class="num mono">{{.TRIMPFmt}}</td>
           <td>
-            {{if .FITFetched}}<span class="badge badge-good">CACHED</span>
+            {{if .FITFetched}}<span class="badge badge-good">FIT</span>
             {{else}}<span class="badge badge-muted">SUMMARY</span>{{end}}
           </td>
         </tr>

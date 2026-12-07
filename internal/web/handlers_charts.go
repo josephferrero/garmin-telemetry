@@ -48,10 +48,12 @@ func (s *Server) handleChartAutonomic(w http.ResponseWriter, r *http.Request) {
 	trimpVals := make([]float64, len(days))
 	stressVals := make([]int, len(days))
 
+	var hrvBaseSum, rhrBaseSum float64
+	var hrvBaseN, rhrBaseN int
 	for i, d := range days {
 		dates[i] = d.Date
 		if d.HasHRV {
-			hrvVals[i] = d.HRV
+			hrvVals[i] = round1(d.HRV)
 		}
 		if d.HRV7d > 0 {
 			hrv7d[i] = round1(d.HRV7d)
@@ -60,9 +62,11 @@ func (s *Server) handleChartAutonomic(w http.ResponseWriter, r *http.Request) {
 			lo := round1(d.HRVBaseMean - d.HRVBaseSD)
 			hrvLow[i] = lo
 			hrvBand[i] = round1(2 * d.HRVBaseSD)
+			hrvBaseSum += d.HRVBaseMean
+			hrvBaseN++
 		}
 		if d.HasRHR {
-			rhrVals[i] = d.RHR
+			rhrVals[i] = round1(d.RHR)
 		}
 		if d.RHR7d > 0 {
 			rhr7d[i] = round1(d.RHR7d)
@@ -71,12 +75,37 @@ func (s *Server) handleChartAutonomic(w http.ResponseWriter, r *http.Request) {
 			lo := round1(d.RHRBaseMean - d.RHRBaseSD)
 			rhrLow[i] = lo
 			rhrBand[i] = round1(2 * d.RHRBaseSD)
+			rhrBaseSum += d.RHRBaseMean
+			rhrBaseN++
 		}
 		trimpVals[i] = round1(d.TRIMP)
 		stressVals[i] = d.AvgStress
 	}
 
+	hrv7dSeries := map[string]any{"name": "HRV 7d", "type": "line", "xAxisIndex": 0, "yAxisIndex": 0, "data": hrv7d, "smooth": true, "symbol": "none", "lineStyle": map[string]any{"width": 2.2, "color": "#34d399"}}
+	if hrvBaseN > 0 {
+		hrv7dSeries["markLine"] = map[string]any{
+			"silent":    true,
+			"symbol":    "none",
+			"lineStyle": map[string]any{"type": "dashed", "color": "rgba(52,211,153,0.5)", "width": 1},
+			"label":     map[string]any{"formatter": "60d mean", "position": "insideEndTop", "color": "#94a3b8", "fontSize": 10},
+			"data":      []map[string]any{{"yAxis": round1(hrvBaseSum / float64(hrvBaseN))}},
+		}
+	}
+
+	rhr7dSeries := map[string]any{"name": "RHR 7d", "type": "line", "xAxisIndex": 1, "yAxisIndex": 1, "data": rhr7d, "smooth": true, "symbol": "none", "lineStyle": map[string]any{"width": 2.2, "color": "#fb7185"}}
+	if rhrBaseN > 0 {
+		rhr7dSeries["markLine"] = map[string]any{
+			"silent":    true,
+			"symbol":    "none",
+			"lineStyle": map[string]any{"type": "dashed", "color": "rgba(251,113,133,0.5)", "width": 1},
+			"label":     map[string]any{"formatter": "60d mean", "position": "insideEndTop", "color": "#94a3b8", "fontSize": 10},
+			"data":      []map[string]any{{"yAxis": round1(rhrBaseSum / float64(rhrBaseN))}},
+		}
+	}
+
 	opt := map[string]any{
+		"_chartType":  "autonomic",
 		"tooltip":     map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
 		"axisPointer": map[string]any{"link": []map[string]any{{"xAxisIndex": "all"}}},
 		"dataZoom": []map[string]any{
@@ -102,15 +131,15 @@ func (s *Server) handleChartAutonomic(w http.ResponseWriter, r *http.Request) {
 			{"name": "HRV -1SD", "type": "line", "xAxisIndex": 0, "yAxisIndex": 0, "data": hrvLow, "stack": "hrvBand", "lineStyle": map[string]any{"opacity": 0}, "symbol": "none", "silent": true, "tooltip": map[string]any{"show": false}},
 			{"name": "HRV ±1SD", "type": "line", "xAxisIndex": 0, "yAxisIndex": 0, "data": hrvBand, "stack": "hrvBand", "lineStyle": map[string]any{"opacity": 0}, "areaStyle": map[string]any{"color": "rgba(52,211,153,0.14)"}, "symbol": "none", "silent": true},
 			{"name": "HRV (ms)", "type": "scatter", "xAxisIndex": 0, "yAxisIndex": 0, "data": hrvVals, "symbolSize": 5, "itemStyle": map[string]any{"color": "rgba(52,211,153,0.65)"}},
-			{"name": "HRV 7d", "type": "line", "xAxisIndex": 0, "yAxisIndex": 0, "data": hrv7d, "smooth": true, "symbol": "none", "lineStyle": map[string]any{"width": 2.2, "color": "#34d399"}},
+			hrv7dSeries,
 
 			{"name": "RHR -1SD", "type": "line", "xAxisIndex": 1, "yAxisIndex": 1, "data": rhrLow, "stack": "rhrBand", "lineStyle": map[string]any{"opacity": 0}, "symbol": "none", "silent": true, "tooltip": map[string]any{"show": false}},
 			{"name": "RHR ±1SD", "type": "line", "xAxisIndex": 1, "yAxisIndex": 1, "data": rhrBand, "stack": "rhrBand", "lineStyle": map[string]any{"opacity": 0}, "areaStyle": map[string]any{"color": "rgba(251,113,133,0.12)"}, "symbol": "none", "silent": true},
 			{"name": "RHR (bpm)", "type": "scatter", "xAxisIndex": 1, "yAxisIndex": 1, "data": rhrVals, "symbolSize": 5, "itemStyle": map[string]any{"color": "rgba(251,113,133,0.65)"}},
-			{"name": "RHR 7d", "type": "line", "xAxisIndex": 1, "yAxisIndex": 1, "data": rhr7d, "smooth": true, "symbol": "none", "lineStyle": map[string]any{"width": 2.2, "color": "#fb7185"}},
+			rhr7dSeries,
 
-			{"name": "TRIMP", "type": "bar", "xAxisIndex": 2, "yAxisIndex": 2, "data": trimpVals, "itemStyle": map[string]any{"color": "#38bdf8"}},
-			{"name": "Stress", "type": "line", "xAxisIndex": 2, "yAxisIndex": 2, "data": stressVals, "symbol": "none", "lineStyle": map[string]any{"width": 1.5, "color": "#fbbf24"}},
+			{"name": "TRIMP", "type": "bar", "xAxisIndex": 2, "yAxisIndex": 2, "data": trimpVals, "itemStyle": map[string]any{"color": "#38bdf8", "borderRadius": []int{4, 4, 0, 0}}},
+			{"name": "Stress", "type": "line", "xAxisIndex": 2, "yAxisIndex": 2, "data": stressVals, "smooth": true, "symbol": "none", "lineStyle": map[string]any{"width": 1.5, "color": "#fbbf24"}},
 		},
 	}
 	writeJSON(w, http.StatusOK, opt)
@@ -161,7 +190,7 @@ func (s *Server) handleChartHeartRate(w http.ResponseWriter, r *http.Request) {
 			avgHR7d[i] = round1(d.AvgHR7d)
 		}
 		if d.HasRHR {
-			rhr[i] = d.RHR
+			rhr[i] = round1(d.RHR)
 		}
 		if acc, ok := actByDate[d.Date]; ok && acc.dur > 0 {
 			actHR[i] = round1(acc.sum / acc.dur)
@@ -169,8 +198,9 @@ func (s *Server) handleChartHeartRate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opt := map[string]any{
-		"tooltip": map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
-		"legend":  map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"_chartType": "heart-rate",
+		"tooltip":    map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
+		"legend":     map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
 		"dataZoom": []map[string]any{
 			{"type": "inside"},
 			{"type": "slider", "height": 18, "bottom": 6},
@@ -197,8 +227,8 @@ func (s *Server) handleChartQuadrant(w http.ResponseWriter, r *http.Request) {
 	auto := analytics.BuildAutonomicSeries(sums, hrvs, map[string]analytics.DailyLoad{})
 
 	start := max(0, len(auto.Days)-30)
-	var pts [][]any
-	var traj [][]any
+	pts := make([][]any, 0)
+	traj := make([][]any, 0)
 	for i, d := range auto.Days[start:] {
 		if !d.HasHRVBase || !d.HasRHRBase || !d.HasHRV || !d.HasRHR {
 			continue
@@ -206,11 +236,17 @@ func (s *Server) handleChartQuadrant(w http.ResponseWriter, r *http.Request) {
 		pt := []any{round2(d.RHRZ), round2(d.HRVZ), d.Date, string(d.Quadrant)}
 		pts = append(pts, pt)
 		if start+i >= len(auto.Days)-7 {
-			traj = append(traj, []any{round2(d.RHRZ), round2(d.HRVZ)})
+			traj = append(traj, []any{round2(d.RHRZ), round2(d.HRVZ), d.Date, string(d.Quadrant)})
 		}
 	}
 
+	todayPts := make([][]any, 0, 1)
+	if len(pts) > 0 {
+		todayPts = append(todayPts, pts[len(pts)-1])
+	}
+
 	opt := map[string]any{
+		"_chartType": "quadrant",
 		"tooltip": map[string]any{
 			"trigger": "item",
 		},
@@ -230,6 +266,43 @@ func (s *Server) handleChartQuadrant(w http.ResponseWriter, r *http.Request) {
 					"lineStyle": map[string]any{"type": "dashed", "color": "#8b98a8"},
 					"data":      []map[string]any{{"xAxis": 0}, {"yAxis": 0}},
 				},
+				"markArea": map[string]any{
+					"silent": true,
+					"data": [][]map[string]any{
+						{
+							{
+								"xAxis": -3, "yAxis": 0,
+								"itemStyle": map[string]any{"color": "rgba(52,211,153,0.06)"},
+								"label":     map[string]any{"show": true, "position": "insideTopLeft", "color": "rgba(52,211,153,0.8)", "fontSize": 10, "formatter": "Primed"},
+							},
+							{"xAxis": 0, "yAxis": 3},
+						},
+						{
+							{
+								"xAxis": 0, "yAxis": 0,
+								"itemStyle": map[string]any{"color": "rgba(56,189,248,0.04)"},
+								"label":     map[string]any{"show": true, "position": "insideTopRight", "color": "rgba(56,189,248,0.75)", "fontSize": 10, "formatter": "Aroused"},
+							},
+							{"xAxis": 3, "yAxis": 3},
+						},
+						{
+							{
+								"xAxis": -3, "yAxis": -3,
+								"itemStyle": map[string]any{"color": "rgba(251,191,36,0.04)"},
+								"label":     map[string]any{"show": true, "position": "insideBottomLeft", "color": "rgba(251,191,36,0.75)", "fontSize": 10, "formatter": "Fatigued"},
+							},
+							{"xAxis": 0, "yAxis": 0},
+						},
+						{
+							{
+								"xAxis": 0, "yAxis": -3,
+								"itemStyle": map[string]any{"color": "rgba(251,113,133,0.07)"},
+								"label":     map[string]any{"show": true, "position": "insideBottomRight", "color": "rgba(251,113,133,0.8)", "fontSize": 10, "formatter": "Sympathetic"},
+							},
+							{"xAxis": 3, "yAxis": 0},
+						},
+					},
+				},
 			},
 			{
 				"name":       "Last 7d Path",
@@ -239,6 +312,15 @@ func (s *Server) handleChartQuadrant(w http.ResponseWriter, r *http.Request) {
 				"symbolSize": 6,
 				"lineStyle":  map[string]any{"color": "#34d399", "width": 2},
 				"itemStyle":  map[string]any{"color": "#34d399"},
+			},
+			{
+				"name":         "Today",
+				"type":         "effectScatter",
+				"data":         todayPts,
+				"symbolSize":   13,
+				"rippleEffect": map[string]any{"brushType": "stroke", "scale": 2.4},
+				"itemStyle":    map[string]any{"color": "#34d399", "shadowBlur": 12, "shadowColor": "rgba(52,211,153,0.65)", "borderColor": "#ffffff", "borderWidth": 1.5},
+				"z":            5,
 			},
 		},
 	}
@@ -250,8 +332,10 @@ func (s *Server) handleChartSleepRibbon(w http.ResponseWriter, r *http.Request) 
 	sleeps, _ := s.store.ListDailySleep(r.Context(), fromDate, "")
 	slp := analytics.BuildSleepSummary(sleeps)
 
-	var dates []string
-	var startBase, durSpan, midpoints []any
+	dates := make([]string, 0, len(slp.Nights))
+	startBase := make([]any, 0, len(slp.Nights))
+	durSpan := make([]any, 0, len(slp.Nights))
+	midpoints := make([]any, 0, len(slp.Nights))
 	for _, n := range slp.Nights {
 		if !n.HasTiming {
 			continue
@@ -264,20 +348,18 @@ func (s *Server) handleChartSleepRibbon(w http.ResponseWriter, r *http.Request) 
 
 	// Axis ticks from 20:00 (120m) to 12:00 (1080m) in 2h increments.
 	opt := map[string]any{
-		"tooltip": map[string]any{"trigger": "axis"},
-		"grid":    map[string]any{"left": 56, "right": 20, "top": 20, "bottom": 34},
-		"xAxis":   map[string]any{"type": "category", "data": dates},
+		"_chartType": "sleep-ribbon",
+		"tooltip":    map[string]any{"trigger": "axis"},
+		"grid":       map[string]any{"left": 56, "right": 20, "top": 20, "bottom": 34},
+		"xAxis":      map[string]any{"type": "category", "data": dates},
 		"yAxis": map[string]any{
 			"type": "value", "min": 120, "max": 1080, "interval": 120,
-			"inverse": true,
-			"axisLabel": map[string]any{
-				"formatter": "{value}m",
-			},
+			"inverse":   true,
 			"splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}},
 		},
 		"series": []map[string]any{
 			{"name": "Bedtime", "type": "bar", "stack": "sleep", "data": startBase, "itemStyle": map[string]any{"color": "transparent"}, "silent": true},
-			{"name": "Sleep Window (min from 18:00)", "type": "bar", "stack": "sleep", "data": durSpan, "itemStyle": map[string]any{"color": "rgba(129,140,248,0.55)", "borderRadius": 3}},
+			{"name": "Sleep Window (min from 18:00)", "type": "bar", "stack": "sleep", "data": durSpan, "itemStyle": map[string]any{"color": "rgba(129,140,248,0.55)", "borderRadius": 4}},
 			{"name": "Sleep Midpoint", "type": "line", "data": midpoints, "smooth": true, "symbol": "none", "lineStyle": map[string]any{"color": "#fbbf24", "width": 2}},
 		},
 	}
@@ -303,16 +385,17 @@ func (s *Server) handleChartSleepStages(w http.ResponseWriter, r *http.Request) 
 	}
 
 	opt := map[string]any{
-		"tooltip": map[string]any{"trigger": "axis"},
-		"legend":  map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
-		"grid":    map[string]any{"left": 44, "right": 16, "top": 32, "bottom": 28},
-		"xAxis":   map[string]any{"type": "category", "data": dates},
-		"yAxis":   map[string]any{"type": "value", "name": "Hours", "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+		"_chartType": "sleep-stages",
+		"tooltip":    map[string]any{"trigger": "axis"},
+		"legend":     map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"grid":       map[string]any{"left": 44, "right": 16, "top": 32, "bottom": 28},
+		"xAxis":      map[string]any{"type": "category", "data": dates},
+		"yAxis":      map[string]any{"type": "value", "name": "Hours", "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
 		"series": []map[string]any{
 			{"name": "Deep", "type": "bar", "stack": "s", "data": deep, "itemStyle": map[string]any{"color": "#4f46e5"}},
 			{"name": "REM", "type": "bar", "stack": "s", "data": rem, "itemStyle": map[string]any{"color": "#38bdf8"}},
 			{"name": "Light", "type": "bar", "stack": "s", "data": light, "itemStyle": map[string]any{"color": "#64748b"}},
-			{"name": "Awake", "type": "bar", "stack": "s", "data": awake, "itemStyle": map[string]any{"color": "#fbbf24"}},
+			{"name": "Awake", "type": "bar", "stack": "s", "data": awake, "itemStyle": map[string]any{"color": "#fbbf24", "borderRadius": []int{3, 3, 0, 0}}},
 		},
 	}
 	writeJSON(w, http.StatusOK, opt)
@@ -328,7 +411,7 @@ func (s *Server) handleChartSleepScatter(w http.ResponseWriter, r *http.Request)
 	auto := analytics.BuildAutonomicSeries(sums, hrvs, map[string]analytics.DailyLoad{})
 	slp := analytics.BuildSleepSummary(sleeps)
 
-	var pts [][]any
+	pts := make([][]any, 0)
 	for _, n := range slp.Nights {
 		if !n.HasTiming || (fromDate != "" && n.Date < fromDate) {
 			continue
@@ -341,12 +424,25 @@ func (s *Server) handleChartSleepScatter(w http.ResponseWriter, r *http.Request)
 	}
 
 	opt := map[string]any{
-		"tooltip": map[string]any{"trigger": "item"},
-		"grid":    map[string]any{"left": 48, "right": 20, "top": 20, "bottom": 40},
-		"xAxis":   map[string]any{"type": "value", "name": "Bedtime Delay (min vs median)", "nameLocation": "middle", "nameGap": 24, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
-		"yAxis":   map[string]any{"type": "value", "name": "HRV Z-Score", "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+		"_chartType": "sleep-scatter",
+		"tooltip":    map[string]any{"trigger": "item"},
+		"grid":       map[string]any{"left": 48, "right": 20, "top": 20, "bottom": 40},
+		"xAxis":      map[string]any{"type": "value", "name": "Bedtime Delay (min vs median)", "nameLocation": "middle", "nameGap": 24, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+		"yAxis":      map[string]any{"type": "value", "name": "HRV Z-Score", "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
 		"series": []map[string]any{
-			{"name": "Nights", "type": "scatter", "data": pts, "symbolSize": 7, "itemStyle": map[string]any{"color": "#818cf8"}},
+			{
+				"name":       "Nights",
+				"type":       "scatter",
+				"data":       pts,
+				"symbolSize": 7,
+				"itemStyle":  map[string]any{"color": "#818cf8"},
+				"markLine": map[string]any{
+					"silent":    true,
+					"symbol":    "none",
+					"lineStyle": map[string]any{"type": "dashed", "color": "#8b98a8", "opacity": 0.6},
+					"data":      []map[string]any{{"xAxis": 0}, {"yAxis": 0}},
+				},
+			},
 		},
 	}
 	writeJSON(w, http.StatusOK, opt)
@@ -394,11 +490,13 @@ func (s *Server) handleChartCorrHeatmap(w http.ResponseWriter, r *http.Request) 
 	}
 
 	opt := map[string]any{
-		"_cellMeta": metas,
-		"tooltip":   map[string]any{"position": "top"},
-		"grid":      map[string]any{"left": 140, "right": 24, "top": 18, "bottom": 52},
-		"xAxis":     map[string]any{"type": "category", "data": []string{"T+0 Same Day", "T+1 Next Day", "T+2 Two Days"}},
-		"yAxis":     map[string]any{"type": "category", "data": yLabels},
+		"_chartType": "corr-heatmap",
+		"_meta":      map[string]any{"outcomeLabel": mat.Outcome.Label},
+		"_cellMeta":  metas,
+		"tooltip":    map[string]any{"position": "top"},
+		"grid":       map[string]any{"left": 140, "right": 24, "top": 18, "bottom": 52},
+		"xAxis":      map[string]any{"type": "category", "data": []string{"T+0 Same Day", "T+1 Next Day", "T+2 Two Days"}},
+		"yAxis":      map[string]any{"type": "category", "data": yLabels},
 		"visualMap": map[string]any{
 			"min": -0.6, "max": 0.6, "calculable": true, "orient": "horizontal", "left": "center", "bottom": 0,
 			"inRange": map[string]any{"color": []string{"#fb7185", "#1e293b", "#34d399"}},
@@ -464,6 +562,14 @@ func (s *Server) handleChartCorrScatter(w http.ResponseWriter, r *http.Request) 
 	}
 
 	opt := map[string]any{
+		"_chartType": "corr-scatter",
+		"_meta": map[string]any{
+			"driverLabel":  cell.Driver.Label,
+			"driverUnit":   cell.Driver.Unit,
+			"outcomeLabel": cell.Outcome.Label,
+			"outcomeUnit":  cell.Outcome.Unit,
+			"lag":          lag,
+		},
 		"tooltip": map[string]any{"trigger": "item"},
 		"grid":    map[string]any{"left": 50, "right": 20, "top": 20, "bottom": 42},
 		"xAxis":   map[string]any{"type": "value", "name": cell.Driver.Label, "nameLocation": "middle", "nameGap": 26, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
@@ -483,7 +589,7 @@ func (s *Server) handleChartActivityCalendar(w http.ResponseWriter, r *http.Requ
 	acts, _ := s.store.ListActivities(ctx, "", "", "")
 	load := analytics.BuildLoadSummary(sums, acts, sport)
 
-	var calData [][]any
+	calData := make([][]any, 0)
 	var minDate, maxDate string
 	for _, d := range load.Days {
 		if minDate == "" {
@@ -500,7 +606,8 @@ func (s *Server) handleChartActivityCalendar(w http.ResponseWriter, r *http.Requ
 	}
 
 	opt := map[string]any{
-		"tooltip": map[string]any{"position": "top"},
+		"_chartType": "activity-calendar",
+		"tooltip":    map[string]any{"position": "top"},
 		"visualMap": map[string]any{
 			"min": 0, "max": 220, "type": "piecewise", "orient": "horizontal", "left": "center", "bottom": 0,
 			"inRange": map[string]any{"color": []string{"#1e293b", "#0ea5e9", "#34d399", "#fbbf24"}},
@@ -544,10 +651,11 @@ func (s *Server) handleChartWeeklyZones(w http.ResponseWriter, r *http.Request) 
 	}
 
 	opt := map[string]any{
-		"tooltip": map[string]any{"trigger": "axis"},
-		"legend":  map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
-		"grid":    map[string]any{"left": 48, "right": 52, "top": 34, "bottom": 30},
-		"xAxis":   map[string]any{"type": "category", "data": weeks},
+		"_chartType": "weekly-zones",
+		"tooltip":    map[string]any{"trigger": "axis"},
+		"legend":     map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"grid":       map[string]any{"left": 48, "right": 52, "top": 34, "bottom": 30},
+		"xAxis":      map[string]any{"type": "category", "data": weeks},
 		"yAxis": []map[string]any{
 			{"type": "value", "name": "Minutes", "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
 			{"type": "value", "name": "Elev (m)", "splitLine": map[string]any{"show": false}},
@@ -589,23 +697,32 @@ func (s *Server) handleChartActivityTelemetry(w http.ResponseWriter, r *http.Req
 	for i, p := range pts {
 		times[i] = formatDur(float64(p.T))
 		hr[i] = p.HR
-		alt[i] = p.Alt
+		alt[i] = round1(p.Alt)
 		spd[i] = round2(p.Spd * 3.6) // km/h
 	}
 
 	opt := map[string]any{
-		"tooltip": map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
-		"legend":  map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
-		"grid":    map[string]any{"left": 48, "right": 52, "top": 34, "bottom": 30},
-		"xAxis":   map[string]any{"type": "category", "data": times},
+		"_chartType":  "activity-telemetry",
+		"tooltip":     map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
+		"axisPointer": map[string]any{"link": []map[string]any{{"xAxisIndex": "all"}}},
+		"legend":      map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"grid": []map[string]any{
+			{"left": 52, "right": 52, "top": 34, "height": "36%"},
+			{"left": 52, "right": 52, "top": "54%", "height": "34%"},
+		},
+		"xAxis": []map[string]any{
+			{"type": "category", "gridIndex": 0, "data": times, "axisLabel": map[string]any{"show": false}},
+			{"type": "category", "gridIndex": 1, "data": times},
+		},
 		"yAxis": []map[string]any{
-			{"type": "value", "name": "HR bpm", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
-			{"type": "value", "name": "Alt m", "scale": true, "splitLine": map[string]any{"show": false}},
+			{"type": "value", "gridIndex": 0, "name": "HR bpm", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+			{"type": "value", "gridIndex": 1, "name": "Elev m", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+			{"type": "value", "gridIndex": 1, "name": "km/h", "scale": true, "splitLine": map[string]any{"show": false}},
 		},
 		"series": []map[string]any{
-			{"name": "Heart Rate", "type": "line", "yAxisIndex": 0, "data": hr, "symbol": "none", "lineStyle": map[string]any{"color": "#fb7185", "width": 2}},
-			{"name": "Elevation", "type": "line", "yAxisIndex": 1, "data": alt, "symbol": "none", "areaStyle": map[string]any{"color": "rgba(56,189,248,0.14)"}, "lineStyle": map[string]any{"color": "#38bdf8", "width": 1.6}},
-			{"name": "Speed km/h", "type": "line", "yAxisIndex": 0, "data": spd, "symbol": "none", "lineStyle": map[string]any{"color": "#34d399", "width": 1.2, "opacity": 0.7}},
+			{"name": "Heart Rate", "type": "line", "xAxisIndex": 0, "yAxisIndex": 0, "data": hr, "symbol": "none", "lineStyle": map[string]any{"color": "#fb7185", "width": 2}, "areaStyle": map[string]any{"color": "rgba(251,113,133,0.14)"}},
+			{"name": "Elevation", "type": "line", "xAxisIndex": 1, "yAxisIndex": 1, "data": alt, "symbol": "none", "areaStyle": map[string]any{"color": "rgba(56,189,248,0.14)"}, "lineStyle": map[string]any{"color": "#38bdf8", "width": 1.6}},
+			{"name": "Speed km/h", "type": "line", "xAxisIndex": 1, "yAxisIndex": 2, "data": spd, "symbol": "none", "lineStyle": map[string]any{"color": "#34d399", "width": 1.5, "opacity": 0.85}},
 		},
 	}
 	writeJSON(w, http.StatusOK, opt)
@@ -644,6 +761,45 @@ func (s *Server) handleChartNight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var minTS, maxTS int64
+	scanTS := func(pts [][]any) {
+		for _, pt := range pts {
+			if len(pt) == 0 {
+				continue
+			}
+			var ts int64
+			switch v := pt[0].(type) {
+			case int64:
+				ts = v
+			case float64:
+				ts = int64(v)
+			}
+			if ts <= 0 {
+				continue
+			}
+			if minTS == 0 || ts < minTS {
+				minTS = ts
+			}
+			if ts > maxTS {
+				maxTS = ts
+			}
+		}
+	}
+	scanTS(nd.HRPoints)
+	scanTS(nd.HRVPoints)
+
+	var midTS int64
+	if nd.Meta.HasWindow && nd.Meta.StartGMTMS > 0 && nd.Meta.EndGMTMS > nd.Meta.StartGMTMS {
+		midTS = (nd.Meta.StartGMTMS+nd.Meta.EndGMTMS)/2 + nd.Meta.LocalOffsetMS
+	} else if len(nd.HRVPoints) >= 2 {
+		if ts, ok := nd.HRVPoints[len(nd.HRVPoints)/2][0].(int64); ok {
+			midTS = ts
+		}
+	} else if minTS > 0 && maxTS > minTS {
+		midTS = (minTS + maxTS) / 2
+	}
+	hasMidSplit := midTS > minTS && midTS < maxTS
+
 	hrSeries := map[string]any{
 		"name":       "2-min HR (bpm)",
 		"type":       "line",
@@ -660,8 +816,49 @@ func (s *Server) handleChartNight(w http.ResponseWriter, r *http.Request) {
 			"data":       []map[string]any{{"type": "min", "name": "Nadir"}},
 		}
 	}
+	if hasMidSplit {
+		hrSeries["markLine"] = map[string]any{
+			"silent":    true,
+			"symbol":    "none",
+			"lineStyle": map[string]any{"type": "dashed", "color": "#8b98a8", "width": 1.2},
+			"label":     map[string]any{"show": false},
+			"data":      []map[string]any{{"xAxis": midTS}},
+		}
+	}
+
+	hrvSeries := map[string]any{
+		"name":       "5-min HRV (ms)",
+		"type":       "line",
+		"xAxisIndex": 1,
+		"yAxisIndex": 1,
+		"data":       nd.HRVPoints,
+		"smooth":     true,
+		"symbol":     "circle",
+		"symbolSize": 4,
+		"itemStyle":  map[string]any{"color": "#34d399"},
+		"lineStyle":  map[string]any{"width": 2, "color": "#34d399"},
+		"areaStyle": map[string]any{
+			"color": map[string]any{
+				"type": "linear", "x": 0, "y": 0, "x2": 0, "y2": 1,
+				"colorStops": []map[string]any{
+					{"offset": 0, "color": "rgba(52,211,153,0.32)"},
+					{"offset": 1, "color": "rgba(52,211,153,0.02)"},
+				},
+			},
+		},
+	}
+	if hasMidSplit {
+		hrvSeries["markLine"] = map[string]any{
+			"silent":    true,
+			"symbol":    "none",
+			"lineStyle": map[string]any{"type": "dashed", "color": "#8b98a8", "width": 1.2},
+			"label":     map[string]any{"formatter": "1st | 2nd Half", "position": "insideEndTop", "color": "#94a3b8", "fontSize": 10},
+			"data":      []map[string]any{{"xAxis": midTS}},
+		}
+	}
 
 	opt := map[string]any{
+		"_chartType":  "night",
 		"tooltip":     map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
 		"axisPointer": map[string]any{"link": []map[string]any{{"xAxisIndex": "all"}}},
 		"dataZoom": []map[string]any{
@@ -682,12 +879,290 @@ func (s *Server) handleChartNight(w http.ResponseWriter, r *http.Request) {
 		},
 		"series": []map[string]any{
 			hrSeries,
-			{"name": "5-min HRV (ms)", "type": "line", "xAxisIndex": 1, "yAxisIndex": 1, "data": nd.HRVPoints, "smooth": true, "symbol": "circle", "symbolSize": 4, "itemStyle": map[string]any{"color": "#34d399"}, "lineStyle": map[string]any{"width": 2, "color": "#34d399"}},
+			hrvSeries,
 		},
 	}
 	writeJSON(w, http.StatusOK, opt)
 }
 
-func round1(v float64) float64 { return math.Round(v*10) / 10 }
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
-func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
+func (s *Server) handleChartOvernightRecovery(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	_, _, fromDate := s.resolveRange(nil, r)
+
+	sleeps, _ := s.store.ListDailySleep(ctx, "", "")
+	ov := s.getOvernightSummary(ctx, sleeps)
+
+	nights := make([]analytics.OvernightNight, 0, len(ov.Nights))
+	for _, n := range ov.Nights {
+		if fromDate == "" || n.Date >= fromDate {
+			nights = append(nights, n)
+		}
+	}
+
+	dates := make([]string, len(nights))
+	firstHalf := make([]any, len(nights))
+	secondHalf := make([]any, len(nights))
+	nadirPts := make([]any, len(nights))
+	nadirBPM := make(map[string]float64, len(nights))
+
+	for i, n := range nights {
+		dates[i] = n.Date
+		if n.HasHRV {
+			firstHalf[i] = round1(n.HRVFirstHalf)
+			secondHalf[i] = round1(n.HRVSecondHalf)
+		}
+		if n.HasHR {
+			bpm := round1(n.HRNadirBPM)
+			nadirPts[i] = map[string]any{
+				"value": round1(n.HRNadirOffsetMin),
+				"bpm":   bpm,
+			}
+			nadirBPM[n.Date] = bpm
+		}
+	}
+
+	nadirSeries := map[string]any{
+		"name":         "HR Nadir Time",
+		"type":         "line",
+		"xAxisIndex":   1,
+		"yAxisIndex":   1,
+		"data":         nadirPts,
+		"connectNulls": true,
+		"symbol":       "circle",
+		"symbolSize":   6,
+		"itemStyle":    map[string]any{"color": "#38bdf8"},
+		"lineStyle":    map[string]any{"width": 1.6, "color": "#38bdf8"},
+	}
+	if ov.NightsWithHR > 0 && ov.MedianNadirOffset > 0 {
+		nadirSeries["markLine"] = map[string]any{
+			"silent":    true,
+			"symbol":    "none",
+			"lineStyle": map[string]any{"type": "dashed", "color": "#8b98a8", "width": 1.2},
+			"label":     map[string]any{"formatter": fmt.Sprintf("Median %s", ov.MedianNadirClock), "position": "insideEndTop", "color": "#94a3b8", "fontSize": 10},
+			"data":      []map[string]any{{"yAxis": round1(ov.MedianNadirOffset)}},
+		}
+	}
+
+	opt := map[string]any{
+		"_chartType":  "overnight-recovery",
+		"_meta":       map[string]any{"nadirBPM": nadirBPM},
+		"tooltip":     map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
+		"axisPointer": map[string]any{"link": []map[string]any{{"xAxisIndex": "all"}}},
+		"legend":      map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"dataZoom": []map[string]any{
+			{"type": "inside", "xAxisIndex": []int{0, 1}},
+			{"type": "slider", "xAxisIndex": []int{0, 1}, "height": 18, "bottom": 6},
+		},
+		"grid": []map[string]any{
+			{"left": 56, "right": 20, "top": 34, "height": "36%"},
+			{"left": 56, "right": 20, "top": "54%", "height": "32%"},
+		},
+		"xAxis": []map[string]any{
+			{"type": "category", "gridIndex": 0, "data": dates, "axisLabel": map[string]any{"show": false}},
+			{"type": "category", "gridIndex": 1, "data": dates},
+		},
+		"yAxis": []map[string]any{
+			{"type": "value", "gridIndex": 0, "name": "HRV ms", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+			{"type": "value", "gridIndex": 1, "name": "HR Nadir Time", "min": 120, "max": 960, "interval": 120, "inverse": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+		},
+		"series": []map[string]any{
+			{
+				"name": "1st-Half HRV (ms)", "type": "line", "xAxisIndex": 0, "yAxisIndex": 0,
+				"data": firstHalf, "smooth": true, "connectNulls": true, "symbol": "circle", "symbolSize": 4,
+				"itemStyle": map[string]any{"color": "#818cf8"},
+				"lineStyle": map[string]any{"width": 2, "color": "#818cf8"},
+			},
+			{
+				"name": "2nd-Half HRV (ms)", "type": "line", "xAxisIndex": 0, "yAxisIndex": 0,
+				"data": secondHalf, "smooth": true, "connectNulls": true, "symbol": "circle", "symbolSize": 4,
+				"itemStyle": map[string]any{"color": "#34d399"},
+				"lineStyle": map[string]any{"width": 2, "color": "#34d399"},
+				"areaStyle": map[string]any{"color": "rgba(52,211,153,0.10)"},
+			},
+			nadirSeries,
+		},
+	}
+	writeJSON(w, http.StatusOK, opt)
+}
+
+func (s *Server) loadInsightsReport(r *http.Request) analytics.InsightsReport {
+	ctx := r.Context()
+	sums, _ := s.store.ListDailySummaries(ctx, "", "")
+	hrvs, _ := s.store.ListDailyHRV(ctx, "", "")
+	sleeps, _ := s.store.ListDailySleep(ctx, "", "")
+	acts, _ := s.store.ListActivities(ctx, "", "", "")
+	bio, _ := s.store.GetBiometrics(ctx)
+
+	load := analytics.BuildLoadSummary(sums, acts, "all")
+	auto := analytics.BuildAutonomicSeries(sums, hrvs, load.ByDate)
+	slp := analytics.BuildSleepSummary(sleeps)
+	ov := s.getOvernightSummary(ctx, sleeps)
+	return analytics.BuildInsights(auto, slp, load, ov, acts, bio)
+}
+
+func (s *Server) handleChartWeeklyRhythm(w http.ResponseWriter, r *http.Request) {
+	insights := s.loadInsightsReport(r)
+
+	days := make([]string, len(insights.WeeklyRhythm))
+	avgHRV := make([]any, len(insights.WeeklyRhythm))
+	avgStress := make([]any, len(insights.WeeklyRhythm))
+
+	for i, ws := range insights.WeeklyRhythm {
+		days[i] = ws.Weekday
+		if ws.AvgHRV > 0 {
+			avgHRV[i] = round1(ws.AvgHRV)
+		}
+		if ws.AvgStress > 0 {
+			avgStress[i] = round1(ws.AvgStress)
+		}
+	}
+
+	opt := map[string]any{
+		"_chartType": "weekly-rhythm",
+		"tooltip":    map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
+		"legend":     map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"grid":       map[string]any{"left": 48, "right": 48, "top": 36, "bottom": 28},
+		"xAxis":      map[string]any{"type": "category", "data": days},
+		"yAxis": []map[string]any{
+			{"type": "value", "name": "HRV ms", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+			{"type": "value", "name": "Stress", "scale": true, "splitLine": map[string]any{"show": false}},
+		},
+		"series": []map[string]any{
+			{
+				"name":        "Average HRV (ms)",
+				"type":        "bar",
+				"yAxisIndex":  0,
+				"data":        avgHRV,
+				"barMaxWidth": 34,
+				"itemStyle":   map[string]any{"color": "rgba(52,211,153,0.78)", "borderRadius": []int{4, 4, 0, 0}},
+			},
+			{
+				"name":       "Daytime Stress",
+				"type":       "line",
+				"yAxisIndex": 1,
+				"data":       avgStress,
+				"smooth":     true,
+				"symbol":     "circle",
+				"symbolSize": 6,
+				"itemStyle":  map[string]any{"color": "#fbbf24"},
+				"lineStyle":  map[string]any{"width": 2.2, "color": "#fbbf24"},
+			},
+		},
+	}
+	writeJSON(w, http.StatusOK, opt)
+}
+
+func (s *Server) handleChartSportRecovery(w http.ResponseWriter, r *http.Request) {
+	insights := s.loadInsightsReport(r)
+
+	sports := make([]string, len(insights.SportRecovery))
+	t1 := make([]any, len(insights.SportRecovery))
+	t2 := make([]any, len(insights.SportRecovery))
+
+	for i, sr := range insights.SportRecovery {
+		sports[i] = sr.Sport
+		if sr.PairedT1 > 0 {
+			t1[i] = round1(sr.AvgNextDayHRV)
+		}
+		if sr.PairedT2 > 0 {
+			t2[i] = round1(sr.AvgDay2HRV)
+		}
+	}
+
+	opt := map[string]any{
+		"_chartType": "sport-recovery",
+		"tooltip":    map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "shadow"}},
+		"legend":     map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"grid":       map[string]any{"left": 48, "right": 20, "top": 36, "bottom": 34},
+		"xAxis":      map[string]any{"type": "category", "data": sports},
+		"yAxis":      map[string]any{"type": "value", "name": "HRV Δ ms", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+		"series": []map[string]any{
+			{
+				"name":        "T+1 Next Night HRV Delta (ms)",
+				"type":        "bar",
+				"data":        t1,
+				"barMaxWidth": 28,
+				"itemStyle":   map[string]any{"color": "#38bdf8", "borderRadius": 3},
+				"markLine": map[string]any{
+					"silent":    true,
+					"symbol":    "none",
+					"lineStyle": map[string]any{"type": "dashed", "color": "#8b98a8", "width": 1.2},
+					"data":      []map[string]any{{"yAxis": 0}},
+				},
+			},
+			{
+				"name":        "T+2 Rebound HRV Delta (ms)",
+				"type":        "bar",
+				"data":        t2,
+				"barMaxWidth": 28,
+				"itemStyle":   map[string]any{"color": "#34d399", "borderRadius": 3},
+			},
+		},
+	}
+	writeJSON(w, http.StatusOK, opt)
+}
+
+func (s *Server) handleChartChronicLag(w http.ResponseWriter, r *http.Request) {
+	insights := s.loadInsightsReport(r)
+
+	labels := make([]string, len(insights.ChronicLags))
+	hrvRho := make([]any, len(insights.ChronicLags))
+	rhrRho := make([]any, len(insights.ChronicLags))
+
+	for i, pt := range insights.ChronicLags {
+		labels[i] = pt.Label
+		if pt.N >= 14 {
+			hrvRho[i] = round2(pt.HRVRho)
+			rhrRho[i] = round2(pt.RHRRho)
+		}
+	}
+
+	opt := map[string]any{
+		"_chartType": "chronic-lag",
+		"tooltip":    map[string]any{"trigger": "axis", "axisPointer": map[string]any{"type": "cross"}},
+		"legend":     map[string]any{"top": 0, "textStyle": map[string]any{"color": "#8b98a8"}},
+		"grid":       map[string]any{"left": 48, "right": 20, "top": 36, "bottom": 28},
+		"xAxis":      map[string]any{"type": "category", "data": labels},
+		"yAxis":      map[string]any{"type": "value", "name": "Spearman ρ", "scale": true, "splitLine": map[string]any{"lineStyle": map[string]any{"opacity": 0.12}}},
+		"series": []map[string]any{
+			{
+				"name":       "HRV Correlation (ρ)",
+				"type":       "line",
+				"data":       hrvRho,
+				"smooth":     true,
+				"symbol":     "circle",
+				"symbolSize": 6,
+				"itemStyle":  map[string]any{"color": "#34d399"},
+				"lineStyle":  map[string]any{"width": 2.2, "color": "#34d399"},
+				"markLine": map[string]any{
+					"silent":    true,
+					"symbol":    "none",
+					"lineStyle": map[string]any{"type": "dashed", "color": "#8b98a8", "width": 1.2},
+					"data":      []map[string]any{{"yAxis": 0}},
+				},
+			},
+			{
+				"name":       "Resting HR Correlation (ρ)",
+				"type":       "line",
+				"data":       rhrRho,
+				"smooth":     true,
+				"symbol":     "circle",
+				"symbolSize": 6,
+				"itemStyle":  map[string]any{"color": "#fb7185"},
+				"lineStyle":  map[string]any{"width": 2.2, "color": "#fb7185"},
+			},
+		},
+	}
+	writeJSON(w, http.StatusOK, opt)
+}
+
+func sanitizeFloat(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
+
+func round1(v float64) float64 { return sanitizeFloat(math.Round(sanitizeFloat(v)*10) / 10) }
+func round2(v float64) float64 { return sanitizeFloat(math.Round(sanitizeFloat(v)*100) / 100) }
+func round3(v float64) float64 { return sanitizeFloat(math.Round(sanitizeFloat(v)*1000) / 1000) }

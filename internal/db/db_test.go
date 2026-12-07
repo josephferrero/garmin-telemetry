@@ -2,6 +2,9 @@ package db_test
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -141,5 +144,115 @@ func TestMigrationsAndIdempotentUpserts(t *testing.T) {
 	cov, err := store.GetCoverageStats(ctx)
 	if err != nil || cov.IntradayHRDays != 1 || cov.IntradayHRVDays != 1 || cov.IntradaySleepDays != 1 || cov.MaxMETDays != 1 || cov.FitnessAgeDays != 1 || cov.SpO2Days != 1 || cov.BodyBatteryDays != 1 || cov.HydrationDays != 1 {
 		t.Fatalf("CoverageStats counts: %+v err=%v", cov, err)
+	}
+}
+
+func TestIntradayQueriesCacheVersionAndFitnessAge(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+
+	// Empty DB checks.
+	if _, err := store.GetLatestFitnessAge(ctx); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("GetLatestFitnessAge empty = %v, want sql.ErrNoRows", err)
+	}
+	verEmpty, err := store.GetIntradayCacheVersion(ctx)
+	if err != nil || verEmpty != "0:0:0:0" {
+		t.Fatalf("GetIntradayCacheVersion empty = %q err=%v, want 0:0:0:0", verEmpty, err)
+	}
+	if rows, err := store.ListIntradayHRV(ctx, "", ""); err != nil || len(rows) != 0 {
+		t.Fatalf("ListIntradayHRV empty = %v err=%v", rows, err)
+	}
+	if rows, err := store.ListIntradayHR(ctx, "", ""); err != nil || len(rows) != 0 {
+		t.Fatalf("ListIntradayHR empty = %v err=%v", rows, err)
+	}
+
+	// Insert fitness age rows including a zero row that must be ignored.
+	if err := store.UpsertDailyFitnessAge(ctx, db.DailyFitnessAge{
+		CalendarDate: "2026-12-01", ChronologicalAge: 35, FitnessAge: 30.2, AchievableAge: 28.0, RawJSON: `{"a":1}`,
+	}); err != nil {
+		t.Fatalf("UpsertDailyFitnessAge 1: %v", err)
+	}
+	if err := store.UpsertDailyFitnessAge(ctx, db.DailyFitnessAge{
+		CalendarDate: "2026-12-03", ChronologicalAge: 35, FitnessAge: 0, AchievableAge: 28.0, RawJSON: `{}`,
+	}); err != nil {
+		t.Fatalf("UpsertDailyFitnessAge 2: %v", err)
+	}
+	if err := store.UpsertDailyFitnessAge(ctx, db.DailyFitnessAge{
+		CalendarDate: "2026-12-02", ChronologicalAge: 35, FitnessAge: 29.8, AchievableAge: 27.5, RawJSON: `{"a":2}`,
+	}); err != nil {
+		t.Fatalf("UpsertDailyFitnessAge 3: %v", err)
+	}
+	fa, err := store.GetLatestFitnessAge(ctx)
+	if err != nil {
+		t.Fatalf("GetLatestFitnessAge: %v", err)
+	}
+	if fa.CalendarDate != "2026-12-02" || fa.FitnessAge != 29.8 || fa.ChronologicalAge != 35 || fa.AchievableAge != 27.5 {
+		t.Fatalf("unexpected GetLatestFitnessAge: %+v", fa)
+	}
+
+	// Insert intraday HR and HRV rows including '{}' sentinels (excluded from List*).
+	if err := store.UpsertIntradayHRV(ctx, "2026-12-03", `{"hrvReadings":[{"hrvValue":62}]}`); err != nil {
+		t.Fatalf("UpsertIntradayHRV 1: %v", err)
+	}
+	if err := store.UpsertIntradayHRV(ctx, "2026-12-01", `{"hrvReadings":[{"hrvValue":55}]}`); err != nil {
+		t.Fatalf("UpsertIntradayHRV 2: %v", err)
+	}
+	if err := store.UpsertIntradayHRV(ctx, "2026-12-02", `{}`); err != nil {
+		t.Fatalf("UpsertIntradayHRV sentinel: %v", err)
+	}
+
+	if err := store.UpsertIntradayHR(ctx, "2026-12-02", 64, `{"heartRateValues":[[1000,52]]}`); err != nil {
+		t.Fatalf("UpsertIntradayHR 1: %v", err)
+	}
+	if err := store.UpsertIntradayHR(ctx, "2026-12-01", 62, `{"heartRateValues":[[500,50]]}`); err != nil {
+		t.Fatalf("UpsertIntradayHR 2: %v", err)
+	}
+	if err := store.UpsertIntradayHR(ctx, "2026-12-03", 0, `{}`); err != nil {
+		t.Fatalf("UpsertIntradayHR sentinel: %v", err)
+	}
+
+	hrvRows, err := store.ListIntradayHRV(ctx, "", "")
+	if err != nil {
+		t.Fatalf("ListIntradayHRV: %v", err)
+	}
+	if len(hrvRows) != 2 || hrvRows[0].CalendarDate != "2026-12-01" || hrvRows[1].CalendarDate != "2026-12-03" {
+		t.Fatalf("unexpected ListIntradayHRV: %+v", hrvRows)
+	}
+	hrvRange, err := store.ListIntradayHRV(ctx, "2026-12-02", "2026-12-03")
+	if err != nil || len(hrvRange) != 1 || hrvRange[0].CalendarDate != "2026-12-03" {
+		t.Fatalf("unexpected ListIntradayHRV range: %+v err=%v", hrvRange, err)
+	}
+
+	hrRows, err := store.ListIntradayHR(ctx, "", "")
+	if err != nil {
+		t.Fatalf("ListIntradayHR: %v", err)
+	}
+	if len(hrRows) != 2 || hrRows[0].CalendarDate != "2026-12-01" || hrRows[1].CalendarDate != "2026-12-02" {
+		t.Fatalf("unexpected ListIntradayHR: %+v", hrRows)
+	}
+	hrRange, err := store.ListIntradayHR(ctx, "2026-12-02", "2026-12-02")
+	if err != nil || len(hrRange) != 1 || hrRange[0].CalendarDate != "2026-12-02" {
+		t.Fatalf("unexpected ListIntradayHR range: %+v err=%v", hrRange, err)
+	}
+
+	verAfter, err := store.GetIntradayCacheVersion(ctx)
+	if err != nil {
+		t.Fatalf("GetIntradayCacheVersion: %v", err)
+	}
+	if verAfter == verEmpty {
+		t.Fatalf("expected cache version to change after inserts, still %q", verAfter)
+	}
+	// Verify count portions (3 rows in each table including sentinel) and positive timestamps.
+	var hrvC, hrvTS, hrC, hrTS int64
+	if _, err := fmt.Sscanf(verAfter, "%d:%d:%d:%d", &hrvC, &hrvTS, &hrC, &hrTS); err != nil {
+		t.Fatalf("parse cache version %q: %v", verAfter, err)
+	}
+	if hrvC != 3 || hrC != 3 || hrvTS <= 0 || hrTS <= 0 {
+		t.Fatalf("unexpected cache version components %q: hrv=(%d,%d) hr=(%d,%d)", verAfter, hrvC, hrvTS, hrC, hrTS)
 	}
 }

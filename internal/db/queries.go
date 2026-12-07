@@ -189,6 +189,12 @@ type DailyHydration struct {
 	RawJSON      string
 }
 
+// IntradayRawRow holds a calendar date and its raw intraday JSON payload.
+type IntradayRawRow struct {
+	CalendarDate string
+	RawJSON      string
+}
+
 // GetAuthState returns the configured single-user auth state, or sql.ErrNoRows if uninitialized.
 func (s *Store) GetAuthState(ctx context.Context) (AuthState, error) {
 	row := s.db.QueryRowContext(ctx, `
@@ -967,6 +973,54 @@ func (s *Store) ListIntradayHRVDates(ctx context.Context) (map[string]bool, erro
 	return out, rows.Err()
 }
 
+// ListIntradayHRV returns non-empty raw 5-minute overnight HRV JSON payloads ordered ascending by calendar_date within [from, to].
+func (s *Store) ListIntradayHRV(ctx context.Context, from, to string) ([]IntradayRawRow, error) {
+	return s.listIntradayRaw(ctx, "daily_intraday_hrv", from, to)
+}
+
+// ListIntradayHR returns non-empty raw continuous heart rate JSON payloads ordered ascending by calendar_date within [from, to].
+func (s *Store) ListIntradayHR(ctx context.Context, from, to string) ([]IntradayRawRow, error) {
+	return s.listIntradayRaw(ctx, "daily_intraday_hr", from, to)
+}
+
+func (s *Store) listIntradayRaw(ctx context.Context, table, from, to string) ([]IntradayRawRow, error) {
+	q := fmt.Sprintf(`
+		SELECT calendar_date, raw_json
+		FROM %s
+		WHERE raw_json != '{}'
+		  AND (? = '' OR calendar_date >= ?)
+		  AND (? = '' OR calendar_date <= ?)
+		ORDER BY calendar_date ASC`, table)
+	rows, err := s.db.QueryContext(ctx, q, from, from, to, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []IntradayRawRow
+	for rows.Next() {
+		var r IntradayRawRow
+		if err := rows.Scan(&r.CalendarDate, &r.RawJSON); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// GetIntradayCacheVersion returns a composite version string from row counts and max fetched_at timestamps
+// across daily_intraday_hrv and daily_intraday_hr for cache invalidation.
+func (s *Store) GetIntradayCacheVersion(ctx context.Context) (string, error) {
+	var hrvCnt, hrvMaxTS, hrCnt, hrMaxTS int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(COUNT(*),0), COALESCE(MAX(fetched_at),0) FROM daily_intraday_hrv`).Scan(&hrvCnt, &hrvMaxTS); err != nil {
+		return "", err
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(COUNT(*),0), COALESCE(MAX(fetched_at),0) FROM daily_intraday_hr`).Scan(&hrCnt, &hrMaxTS); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d:%d:%d:%d", hrvCnt, hrvMaxTS, hrCnt, hrMaxTS), nil
+}
+
 // UpsertDailyMaxMET batch-upserts VO2 max / Max MET entries.
 func (s *Store) UpsertDailyMaxMET(ctx context.Context, rows []DailyMaxMET) error {
 	if len(rows) == 0 {
@@ -1097,6 +1151,19 @@ func (s *Store) GetLatestVitals(ctx context.Context) (vo2max float64, fitAge flo
 	_ = s.db.QueryRowContext(ctx, `SELECT fitness_age FROM daily_fitness_age WHERE fitness_age > 0 ORDER BY calendar_date DESC LIMIT 1`).Scan(&fitAge)
 	_ = s.db.QueryRowContext(ctx, `SELECT avg_spo2 FROM daily_spo2 WHERE avg_spo2 > 0 ORDER BY calendar_date DESC LIMIT 1`).Scan(&avgSpO2)
 	return vo2max, fitAge, avgSpO2
+}
+
+// GetLatestFitnessAge returns the most recent daily_fitness_age row with fitness_age > 0, or sql.ErrNoRows when empty.
+func (s *Store) GetLatestFitnessAge(ctx context.Context) (DailyFitnessAge, error) {
+	var r DailyFitnessAge
+	err := s.db.QueryRowContext(ctx, `
+		SELECT calendar_date, chronological_age, fitness_age, achievable_age, raw_json
+		FROM daily_fitness_age
+		WHERE fitness_age > 0
+		ORDER BY calendar_date DESC
+		LIMIT 1`,
+	).Scan(&r.CalendarDate, &r.ChronologicalAge, &r.FitnessAge, &r.AchievableAge, &r.RawJSON)
+	return r, err
 }
 
 // ListActivitiesMissingFIT returns activity IDs without parsed FIT telemetry, newest first.

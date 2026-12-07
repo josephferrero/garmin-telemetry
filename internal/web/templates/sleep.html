@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <h1 class="page-title">Sleep Timing &amp; Circadian Regularity</h1>
-    <p class="page-sub">Midnight-safe clock alignment (20:00–12:00), social jetlag, and sleep stage architecture</p>
+    <h1 class="page-title">Sleep &amp; Overnight Recovery</h1>
+    <p class="page-sub">Bedtime consistency, weekend schedule shift, sleep stages, and overnight heart rate &amp; HRV recovery curves</p>
   </div>
   <div class="segmented">
     {{range .RangeOptions}}
@@ -12,32 +12,78 @@
 </div>
 
 <div class="grid-4">
-  <div class="card">
-    <div class="card-head"><span class="card-title">Bedtime Regularity (30d &sigma;)</span></div>
-    <div class="kpi-val">&plusmn;{{.BedSD}} <span style="font-size:13px;color:var(--muted)">min</span></div>
-    <div class="kpi-sub">Median bedtime: {{.MedianBed}}</div>
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Bedtime Consistency (30d)</span></div>
+    <div class="kpi-val">&plusmn;{{.BedSD}} <span class="kpi-unit">min</span></div>
+    <div class="kpi-sub">Typical bedtime: {{.MedianBed}}</div>
   </div>
-  <div class="card">
-    <div class="card-head"><span class="card-title">Wake Regularity (30d &sigma;)</span></div>
-    <div class="kpi-val">&plusmn;{{.WakeSD}} <span style="font-size:13px;color:var(--muted)">min</span></div>
-    <div class="kpi-sub">Median wake: {{.MedianWake}}</div>
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Wake Consistency (30d)</span></div>
+    <div class="kpi-val">&plusmn;{{.WakeSD}} <span class="kpi-unit">min</span></div>
+    <div class="kpi-sub">Typical wake: {{.MedianWake}}</div>
   </div>
-  <div class="card">
-    <div class="card-head"><span class="card-title">Social Jetlag (Wknd - Wkdy)</span></div>
-    <div class="kpi-val">{{.SocialJetlag}} <span style="font-size:13px;color:var(--muted)">min</span></div>
-    <div class="kpi-sub">Midpoint shift Fri/Sat vs Sun–Thu</div>
+  <div class="card kpi-card">
+    <div class="card-head"><span class="card-title">Weekend Schedule Shift</span></div>
+    <div class="kpi-val">{{.SocialJetlag}} <span class="kpi-unit">min</span></div>
+    <div class="kpi-sub">Fri/Sat vs Sun–Thu sleep midpoint</div>
   </div>
-  <div class="card">
+  <div class="card kpi-card">
     <div class="card-head"><span class="card-title">Median Duration &amp; Efficiency</span></div>
-    <div class="kpi-val">{{.MedianHours}} <span style="font-size:13px;color:var(--muted)">h</span></div>
-    <div class="kpi-sub">Avg efficiency: {{.AvgEfficiency}}%</div>
+    <div class="kpi-val">{{.MedianHours}} <span class="kpi-unit">h</span></div>
+    <div class="kpi-sub">Avg sleep efficiency: {{.AvgEfficiency}}%</div>
+  </div>
+</div>
+
+{{if .SleepInsights}}
+<div class="section-head">
+  <div>
+    <h2 class="section-title">Sleep &amp; Overnight Recovery Insights</h2>
+    <p class="section-sub">How your overnight HR nadir, first-vs-second-half HRV, and sleep schedule are trending</p>
+  </div>
+</div>
+<div class="insights-grid">
+  {{range .SleepInsights}}
+  <article class="insight-card insight-{{.Severity}}">
+    <div class="insight-head">
+      <span class="insight-cat">{{.Category}}</span>
+      <span class="badge badge-{{.Severity}}">{{.Severity}}</span>
+    </div>
+    <h3 class="insight-title">{{.Title}}</h3>
+    <p class="insight-body">{{.Body}}</p>
+    <div class="insight-foot">
+      <span class="insight-evidence">{{.Evidence}}</span>
+      {{if .LinkURL}}<a href="{{.LinkURL}}" hx-boost="true" class="insight-link">{{.LinkText}} &rarr;</a>{{end}}
+    </div>
+  </article>
+  {{end}}
+</div>
+{{end}}
+
+<div class="section-head">
+  <div>
+    <h2 class="section-title">Overnight Recovery Curve</h2>
+    <p class="section-sub">Lowest sleeping HR clock time (nadir) &middot; Median: {{.MedianNadirClock}} (7d: {{.Recent7dNadirClock}}) &middot; 1st half HRV {{.AvgFirstHalfFmt}} &rarr; 2nd half {{.AvgSecondHalfFmt}}</p>
   </div>
 </div>
 
 <div class="card" style="margin-bottom:14px">
   <div class="card-head">
-    <h2 class="card-title">Bedtime-to-Wake Ribbon &amp; Sleep Midpoint</h2>
-    <span class="card-meta">Wrapped 20:00 → 12:00 local time</span>
+    <div>
+      <h3 class="card-title">Overnight HR Nadir Timing &amp; First-vs-Second Half HRV</h3>
+      <p class="card-sub">Earlier HR nadirs and steady first-half HRV indicate smoother overnight downshifting</p>
+    </div>
+    <span class="card-meta">Click any night to inspect raw telemetry</span>
+  </div>
+  <div class="chart-box" data-chart-url="/api/charts/overnight-recovery?range={{.Range}}"></div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head">
+    <div>
+      <h3 class="card-title">Bedtime-to-Wake Window &amp; Sleep Midpoint</h3>
+      <p class="card-sub">Aligned across midnight (20:00 to 12:00 local time)</p>
+    </div>
+    <span class="card-meta">Click any bar to inspect night</span>
   </div>
   <div class="chart-box" data-chart-url="/api/charts/sleep-ribbon?range={{.Range}}"></div>
 </div>
@@ -45,15 +91,19 @@
 <div class="grid-2">
   <div class="card">
     <div class="card-head">
-      <h2 class="card-title">Sleep Stage Architecture</h2>
-      <span class="card-meta">Deep / REM / Light / Awake</span>
+      <div>
+        <h3 class="card-title">Sleep Stage Architecture</h3>
+        <p class="card-sub">Deep, REM, Light, and Awake time per night</p>
+      </div>
     </div>
     <div class="chart-box" data-chart-url="/api/charts/sleep-stages?range={{.Range}}"></div>
   </div>
   <div class="card">
     <div class="card-head">
-      <h2 class="card-title">Bedtime Delay vs Same-Night HRV Z-Score</h2>
-      <span class="card-meta">Minutes past personal median</span>
+      <div>
+        <h3 class="card-title">Bedtime Shift vs Same-Night HRV</h3>
+        <p class="card-sub">How going to bed earlier or later than your median affects recovery</p>
+      </div>
     </div>
     <div class="chart-box" data-chart-url="/api/charts/sleep-scatter?range={{.Range}}"></div>
   </div>
@@ -61,8 +111,10 @@
 
 <div class="card">
   <div class="card-head">
-    <h2 class="card-title">Recent Nights ({{len .RecentNights}})</h2>
-    <span class="card-meta">Click any night to inspect 2-min HR, 5-min HRV &amp; movement</span>
+    <div>
+      <h3 class="card-title">Recent Nights ({{len .RecentNights}})</h3>
+      <p class="card-sub">Click any wake date to inspect 2-minute heart rate, 5-minute HRV, and movement</p>
+    </div>
   </div>
   <div style="overflow-x:auto">
     <table>
@@ -70,12 +122,14 @@
         <tr>
           <th>Wake Date</th>
           <th>Duration</th>
+          <th>Efficiency</th>
           <th>Awake</th>
-          <th>Sleep Stress</th>
+          <th>HR Nadir</th>
+          <th>HRV (1st &rarr; 2nd Half)</th>
+          <th>HRV Avg</th>
+          <th>Resting HR</th>
           <th>Restlessness</th>
-          <th>HRV</th>
-          <th>RHR</th>
-          <th>Raw</th>
+          <th>Telemetry</th>
         </tr>
       </thead>
       <tbody>
@@ -83,18 +137,23 @@
         <tr>
           <td class="mono"><a href="/sleep/{{.Date}}" hx-boost="true"><strong>{{.Date}}</strong></a></td>
           <td class="mono">{{.DurationFmt}}</td>
+          <td class="mono">{{.EffFmt}}</td>
           <td class="mono">{{.AwakeFmt}}</td>
-          <td class="mono">{{.StressFmt}}</td>
-          <td><span class="badge {{.RestBadge}}">{{.RestText}}</span></td>
+          <td class="mono">{{.NadirClock}}</td>
+          <td class="mono">
+            {{.HRVHalfFmt}}
+            {{if .EarlyDeficit}}<span class="badge badge-warn" style="margin-left:6px">Delayed</span>{{end}}
+          </td>
           <td class="mono">{{.HRVFmt}}</td>
           <td class="mono">{{.RHRFmt}}</td>
+          <td><span class="badge {{.RestBadge}}">{{.RestText}}</span></td>
           <td>
             {{if .HasRaw}}<span class="badge badge-good">RAW</span>
             {{else}}<span class="badge badge-muted">SUMMARY</span>{{end}}
           </td>
         </tr>
         {{else}}
-        <tr><td colspan="8" style="color:var(--muted)">No sleep nights recorded in this range.</td></tr>
+        <tr><td colspan="10" style="color:var(--muted)">No sleep nights recorded in this range.</td></tr>
         {{end}}
       </tbody>
     </table>
