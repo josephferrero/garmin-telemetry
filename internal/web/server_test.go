@@ -158,4 +158,41 @@ func TestAuthGuardCookiesCSRFAndDemoFlow(t *testing.T) {
 			t.Fatalf("GET %s invalid JSON: %v", path, err)
 		}
 	}
+
+	// 8. Verify selected time range persists in cookie across refreshes and page switches.
+	req = httptest.NewRequest(http.MethodGet, "/?range=365", nil)
+	req.AddCookie(c)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /?range=365 = %d", rec.Code)
+	}
+	var rangeCookie *http.Cookie
+	for _, ck := range rec.Result().Cookies() {
+		if ck.Name == "garmin_telemetry_range" {
+			rangeCookie = ck
+			break
+		}
+	}
+	if rangeCookie == nil || rangeCookie.Value != "365" {
+		t.Fatalf("expected garmin_telemetry_range=365 cookie, got %+v", rangeCookie)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(c)
+	req.AddCookie(rangeCookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "/api/charts/autonomic?range=365") {
+		t.Fatalf("expected persisted range=365 on refresh of /")
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/sleep", nil)
+	req.AddCookie(c)
+	req.AddCookie(rangeCookie)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "/api/charts/sleep-ribbon?range=365") {
+		t.Fatalf("expected persisted range=365 on navigation to /sleep")
+	}
 }

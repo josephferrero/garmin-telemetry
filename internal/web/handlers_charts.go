@@ -26,7 +26,7 @@ func filterAutonomicDays(days []analytics.AutonomicDay, fromDate string) []analy
 
 func (s *Server) handleChartAutonomic(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	_, _, fromDate := parseRangeStart(r.URL.Query().Get("range"))
+	_, _, fromDate := s.resolveRange(nil, r)
 
 	sums, _ := s.store.ListDailySummaries(ctx, "", "")
 	hrvs, _ := s.store.ListDailyHRV(ctx, "", "")
@@ -118,7 +118,7 @@ func (s *Server) handleChartAutonomic(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleChartHeartRate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	_, _, fromDate := parseRangeStart(r.URL.Query().Get("range"))
+	_, _, fromDate := s.resolveRange(nil, r)
 
 	sums, _ := s.store.ListDailySummaries(ctx, "", "")
 	hrvs, _ := s.store.ListDailyHRV(ctx, "", "")
@@ -246,7 +246,7 @@ func (s *Server) handleChartQuadrant(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleChartSleepRibbon(w http.ResponseWriter, r *http.Request) {
-	_, _, fromDate := parseRangeStart(r.URL.Query().Get("range"))
+	_, _, fromDate := s.resolveRange(nil, r)
 	sleeps, _ := s.store.ListDailySleep(r.Context(), fromDate, "")
 	slp := analytics.BuildSleepSummary(sleeps)
 
@@ -285,7 +285,7 @@ func (s *Server) handleChartSleepRibbon(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleChartSleepStages(w http.ResponseWriter, r *http.Request) {
-	_, _, fromDate := parseRangeStart(r.URL.Query().Get("range"))
+	_, _, fromDate := s.resolveRange(nil, r)
 	sleeps, _ := s.store.ListDailySleep(r.Context(), fromDate, "")
 	slp := analytics.BuildSleepSummary(sleeps)
 
@@ -320,6 +320,7 @@ func (s *Server) handleChartSleepStages(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleChartSleepScatter(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	_, _, fromDate := s.resolveRange(nil, r)
 	sums, _ := s.store.ListDailySummaries(ctx, "", "")
 	hrvs, _ := s.store.ListDailyHRV(ctx, "", "")
 	sleeps, _ := s.store.ListDailySleep(ctx, "", "")
@@ -329,7 +330,7 @@ func (s *Server) handleChartSleepScatter(w http.ResponseWriter, r *http.Request)
 
 	var pts [][]any
 	for _, n := range slp.Nights {
-		if !n.HasTiming {
+		if !n.HasTiming || (fromDate != "" && n.Date < fromDate) {
 			continue
 		}
 		ad, ok := auto.ByDate[n.Date]

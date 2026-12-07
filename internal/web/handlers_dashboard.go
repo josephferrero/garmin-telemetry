@@ -47,6 +47,17 @@ func (s *Server) baseData(r *http.Request, title, nav string) baseLayout {
 	return baseLayout{Title: title, ActiveNav: nav, DemoMode: st.DemoMode}
 }
 
+const rangeCookieName = "garmin_telemetry_range"
+
+func isValidRange(raw string) bool {
+	switch raw {
+	case "30", "90", "180", "365", "all":
+		return true
+	default:
+		return false
+	}
+}
+
 func parseRangeStart(raw string) (key, label, fromDate string) {
 	switch raw {
 	case "30":
@@ -62,9 +73,30 @@ func parseRangeStart(raw string) (key, label, fromDate string) {
 	}
 }
 
+func (s *Server) resolveRange(w http.ResponseWriter, r *http.Request) (key, label, fromDate string) {
+	if q := r.URL.Query().Get("range"); isValidRange(q) {
+		if w != nil {
+			http.SetCookie(w, &http.Cookie{
+				Name:     rangeCookieName,
+				Value:    q,
+				Path:     "/",
+				MaxAge:   365 * 24 * 3600,
+				HttpOnly: true,
+				SameSite: http.SameSiteLaxMode,
+				Secure:   s.isSecureRequest(r),
+			})
+		}
+		return parseRangeStart(q)
+	}
+	if c, err := r.Cookie(rangeCookieName); err == nil && isValidRange(c.Value) {
+		return parseRangeStart(c.Value)
+	}
+	return parseRangeStart("90")
+}
+
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	rangeKey, rangeLabel, fromDate := parseRangeStart(r.URL.Query().Get("range"))
+	rangeKey, rangeLabel, fromDate := s.resolveRange(w, r)
 
 	sums, _ := s.store.ListDailySummaries(ctx, "", "")
 	hrvs, _ := s.store.ListDailyHRV(ctx, "", "")
@@ -210,7 +242,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	rangeKey, _, fromDate := parseRangeStart(r.URL.Query().Get("range"))
+	rangeKey, _, fromDate := s.resolveRange(w, r)
 	sleeps, _ := s.store.ListDailySleep(ctx, fromDate, "")
 	slp := analytics.BuildSleepSummary(sleeps)
 
