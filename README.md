@@ -12,8 +12,6 @@ Self-hosted, single-binary **Go + HTMX + SQLite + Apache ECharts + MapLibre GL**
 
 ## Quickstart (Local)
 
-> **Note:** Until `github.com/josephferrero/garmin-personal-go@v0.1.0` is pushed to GitHub, `go.mod` uses `replace github.com/josephferrero/garmin-personal-go => ../garmin-personal-go`. Remove that `replace` line after pushing `garmin-personal-go`.
-
 ```bash
 go run ./cmd/server
 ```

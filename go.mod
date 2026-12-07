@@ -2,8 +2,6 @@ module github.com/josephferrero/garmin-telemetry
 
 go 1.26.0
 
-replace github.com/josephferrero/garmin-personal-go => ../garmin-personal-go
-
 require (
 	github.com/josephferrero/garmin-personal-go v0.1.0
 	github.com/muktihari/fit v0.28.5
